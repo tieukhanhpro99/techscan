@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -47,6 +48,8 @@ class ScanRequest(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("URL must not be empty")
+        if re.search(r"\s", cleaned):
+            raise ValueError("URL must not contain spaces — please enter a single URL.")
         if "://" not in cleaned:
             cleaned = f"https://{cleaned}"
         return cleaned

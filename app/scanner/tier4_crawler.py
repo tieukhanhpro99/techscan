@@ -11,6 +11,7 @@ from urllib.parse import urljoin, urlparse
 from app.scanner.tier3_browser import (
     BrowserSession,
     attach_network_listeners,
+    attach_payment_config_sniffer,
     capture_screenshot,
     extract_page_snapshot,
     scan_page_with_browser,
@@ -20,13 +21,14 @@ from app.security import SSRFError, sanitize_text, validate_url
 # Priority keywords for deep crawling (lower score = higher priority)
 _PRIORITY_RULES: list[tuple[int, str, str]] = [
     (1, "cart", r"/(cart|gio-hang|bag|basket)(/|$|\?)"),
-    (2, "checkout", r"/(checkout|thanh-toan|pay|payment|order)(/|$|\?)"),
-    (3, "product", r"/(product|products|san-pham|item|shop|store|p/|dp/)"),
-    (4, "login", r"/(login|signin|sign-in|dang-nhap)(/|$|\?)"),
-    (5, "register", r"/(register|signup|sign-up|dang-ky)(/|$|\?)"),
-    (6, "pricing", r"/(pricing|plans|bang-gia|gia)(/|$|\?)"),
-    (7, "contact", r"/(contact|lien-he|support|help)(/|$|\?)"),
-    (8, "account", r"/(account|my-account|profile|tai-khoan)(/|$|\?)"),
+    (2, "checkout", r"/(checkout|thanh-toan|pay|pay-online|payment|donate|donation|invoice|billing|order|egift)(/|$|\?)"),
+    (3, "product", r"/(product|products|san-pham|item|items|p/|dp/|pd/|sku/)"),
+    (4, "category", r"/(category|categories|collection|collections|catalog|danh-muc|shop-by-[^/]+|shop|store)(/|$|\?)"),
+    (5, "login", r"/(login|signin|sign-in|dang-nhap)(/|$|\?)"),
+    (6, "register", r"/(register|signup|sign-up|dang-ky)(/|$|\?)"),
+    (7, "pricing", r"/(pricing|plans|bang-gia|gia)(/|$|\?)"),
+    (8, "contact", r"/(contact|lien-he|support|help)(/|$|\?)"),
+    (9, "account", r"/(account|my-account|profile|tai-khoan)(/|$|\?)"),
 ]
 
 _EXCLUDED_EXT_RE = re.compile(
@@ -151,10 +153,13 @@ def has_ecommerce_signals(pages: list[dict[str, Any]], technologies: list[dict[s
             return True
     for p in pages:
         links_str = " ".join(p.get("internal_links") or []).lower()
-        if any(k in links_str for k in ("/cart", "/checkout", "/product", "/gio-hang", "/thanh-toan")):
+        if any(k in links_str for k in ("/cart", "/checkout", "/product", "/gio-hang", "/thanh-toan", "/pay-online", "/donate", "/egift", "/pricing")):
             return True
         html_low = (p.get("html") or "").lower()
-        if any(k in html_low for k in ("add to cart", "thêm vào giỏ", "add_to_cart", "/cart/add")):
+        if any(k in html_low for k in ("add to cart", "thêm vào giỏ", "add_to_cart", "/cart/add", "invoice_number", "payment_method", "pay-online", "egift")):
+            return True
+        pf = p.get("payment_forms") or {}
+        if pf.get("payLinks"):
             return True
     return False
 
@@ -259,6 +264,181 @@ def _step(step: str, status: str, detail: str, url: str | None = None) -> dict[s
     }
 
 
+async def _detect_direct_payment_form(page) -> bool:
+    """Return True if the current page already contains a direct payment/invoice/donation form or payment iframe."""
+    try:
+        return bool(await page.evaluate("""
+            () => {
+              const payFieldRe = /(invoice|amount|donate|donation|payment|pay[_-]?method|gateway|card[_-]?number|cvv|billing|egift)/i;
+              const payUrlRe = /(stripe|paypal|braintree|adyen|square|clover|authorize|cardconnect|cardpointe|worldpay|vantiv|cybersource|elavon|converge|nmi|vnpay|momo|zalopay|onepay|payos|donorbox|givebutter|charityengine)/i;
+              for (const f of Array.from(document.querySelectorAll('form')).slice(0, 15)) {
+                const fMeta = [f.action || '', f.id || '', typeof f.className === 'string' ? f.className : ''].join(' ');
+                let score = 0;
+                if (/pay|donate|checkout|invoice|billing|egift/i.test(fMeta)) score++;
+                for (const el of Array.from(f.querySelectorAll('input, select')).slice(0, 30)) {
+                  const meta = [el.name || '', el.id || '', el.getAttribute('placeholder') || ''].join(' ');
+                  if (payFieldRe.test(meta)) score++;
+                  const t = (el.getAttribute('type') || '').toLowerCase();
+                  if ((t === 'radio' || el.tagName === 'SELECT') && /method|gateway|provider|pay/i.test(meta)) score += 2;
+                }
+                if (score >= 2) return true;
+              }
+              for (const ifr of Array.from(document.querySelectorAll('iframe')).slice(0, 30)) {
+                const src = ifr.src || ifr.getAttribute('src') || ifr.getAttribute('data-src') || '';
+                if (payUrlRe.test(src)) return true;
+              }
+              return false;
+            }
+        """))
+    except Exception:
+        return False
+
+
+async def _extract_product_links_from_category(page, base_url: str, max_links: int = 3) -> list[str]:
+    """1-hop drill-down helper: find likely individual product links on a category/listing page."""
+    parsed_base = urlparse(base_url)
+    base_host = (parsed_base.hostname or "").lower().removeprefix("www.")
+    try:
+        raw_links = await page.evaluate("""
+            () => {
+              const out = [];
+              const seen = new Set();
+              const containers = document.querySelectorAll(
+                '[class*="product" i], [class*="item" i], [class*="card" i], article, main li'
+              );
+              for (const c of Array.from(containers).slice(0, 120)) {
+                const a = c.querySelector('a[href]');
+                if (!a || !a.href || !/^https?:\\/\\//i.test(a.href)) continue;
+                const href = a.href.split('#')[0];
+                if (seen.has(href)) continue;
+                seen.add(href);
+                const text = (c.innerText || '').slice(0, 200);
+                const hasPrice = /\\$\\s*\\d|₫|\\bUSD\\b|\\bVND\\b|\\badd to cart\\b/i.test(text);
+                out.push({ href, hasPrice });
+                if (out.length >= 60) break;
+              }
+              return out;
+            }
+        """)
+    except Exception:
+        return []
+
+    skip_re = re.compile(
+        r"/(category|categories|collection|collections|catalog|danh-muc|shop-by-|cart|gio-hang|checkout|login|signin|register|signup|account|my-account|logout|contact|about|faq|blog|news|policy|terms|privacy)(/|$|\?)",
+        re.IGNORECASE,
+    )
+    current_clean = page.url.split("#")[0].rstrip("/")
+    scored: list[tuple[int, str]] = []
+    seen_urls: set[str] = set()
+    for item in raw_links or []:
+        href = str(item.get("href") or "").strip()
+        if not href or href in seen_urls:
+            continue
+        p = urlparse(href)
+        if p.scheme.lower() not in {"http", "https"}:
+            continue
+        h = (p.hostname or "").lower().removeprefix("www.")
+        if h != base_host:
+            continue
+        if href.rstrip("/") == current_clean:
+            continue
+        if _EXCLUDED_EXT_RE.search(p.path) or _DESTRUCTIVE_URL_RE.search(p.path) or skip_re.search(p.path):
+            continue
+        segs = [s for s in p.path.split("/") if s]
+        if not segs:
+            continue
+        score = 30
+        if re.search(r"/(product|products|san-pham|item|p|dp|pd|sku)/", p.path, re.IGNORECASE):
+            score -= 15
+        if item.get("hasPrice"):
+            score -= 10
+        if len(segs) >= 2:
+            score -= 5
+        seen_urls.add(href)
+        scored.append((score, href))
+
+    scored.sort(key=lambda kv: (kv[0], -len(kv[1])))
+    return [u for _, u in scored[:max_links]]
+
+
+async def _safely_probe_payment_method_tabs(page, steps: list[dict[str, Any]]) -> None:
+    """Safely toggle non-submit payment method radios/tabs to trigger lazy payment SDKs."""
+    try:
+        candidates = await page.evaluate("""
+            () => {
+              const hint = /(pay|method|gateway|provider|billing|checkout)/i;
+              const els = Array.from(document.querySelectorAll('input[type="radio"], [role="tab"]'));
+              const out = [];
+              for (let i = 0; i < Math.min(els.length, 60); i++) {
+                const el = els[i];
+                if (el.disabled || el.offsetParent === null) continue;
+                const parent = el.closest('form, [class*="pay" i], [class*="checkout" i], [role="tablist"]') || el.parentElement;
+                const meta = [
+                  el.getAttribute('name') || '',
+                  el.getAttribute('id') || '',
+                  typeof el.className === 'string' ? el.className : '',
+                  parent ? (parent.className && typeof parent.className === 'string' ? parent.className : '') : ''
+                ].join(' ');
+                if (!hint.test(meta)) continue;
+                let labelText = '';
+                if (el.id) {
+                  try {
+                    const esc = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(el.id) : el.id;
+                    const l = document.querySelector(`label[for="${esc}"]`);
+                    if (l) labelText = (l.innerText || l.textContent || '').trim().slice(0, 80);
+                  } catch (_) {}
+                }
+                if (!labelText) {
+                  const pl = el.closest('label');
+                  labelText = pl ? (pl.innerText || pl.textContent || '').trim().slice(0, 80) : (el.innerText || '').trim().slice(0, 80);
+                }
+                out.push({
+                  idx: i,
+                  tag: el.tagName.toLowerCase(),
+                  text: labelText,
+                  value: el.getAttribute('value') || '',
+                  name: el.getAttribute('name') || '',
+                  id: el.getAttribute('id') || '',
+                  'aria-label': el.getAttribute('aria-label') || '',
+                  checked: Boolean(el.checked || el.getAttribute('aria-selected') === 'true'),
+                });
+              }
+              return out;
+            }
+        """)
+    except Exception:
+        return
+
+    toggled = 0
+    toggled_labels: list[str] = []
+    for info in candidates or []:
+        if toggled >= 4:
+            break
+        if info.get("checked"):
+            continue
+        if is_forbidden_final_action(info.get("text", ""), info):
+            continue
+        try:
+            loc = page.locator('input[type="radio"], [role="tab"]').nth(info["idx"])
+            await loc.click(timeout=2500)
+            await page.wait_for_timeout(600)
+            toggled += 1
+            lbl = sanitize_text(info.get("text") or info.get("value") or info.get("name") or f"option-{toggled}", 40)
+            toggled_labels.append(lbl)
+        except Exception:
+            continue
+
+    if toggled > 0:
+        steps.append(
+            _step(
+                "probe_payment_methods",
+                "ok",
+                f"Safely toggled {toggled} payment method option(s) ({', '.join(toggled_labels)}) to trigger lazy SDKs; no form submitted.",
+                page.url,
+            )
+        )
+
+
 async def run_safe_cart_probe(
     session: BrowserSession,
     root_url: str,
@@ -267,6 +447,8 @@ async def run_safe_cart_probe(
     screenshot_dir: Path | None = None,
     timeout: float = 45.0,
     on_event: Callable[[str], None] | None = None,
+    js_probe_paths: list[str] | None = None,
+    dom_prop_rules: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """
     Safely locate an in-stock product -> select first variant -> add to cart ->
@@ -315,42 +497,21 @@ async def run_safe_cart_probe(
         return max(1_000, min(default, int((deadline - time.monotonic()) * 1000)))
 
     product_candidates = [u for u, lbl in candidate_urls if lbl == "product"][:4]
+    category_candidates = [u for u, lbl in candidate_urls if lbl == "category"][:2]
     cart_candidates = [u for u, lbl in candidate_urls if lbl == "cart"][:2]
     checkout_candidates = [u for u, lbl in candidate_urls if lbl == "checkout"][:2]
     parsed_root = urlparse(root_url)
     origin = f"{parsed_root.scheme}://{parsed_root.netloc}"
 
+    if hasattr(session, "reserve_budget"):
+        session.reserve_budget(250)
+
     page = await session.context.new_page()
     network_log: list[dict[str, Any]] = []
-    attach_network_listeners(page, network_log, max_entries=250)
+    payment_config_hits: list[dict[str, str]] = []
     detected_checkout_data: dict[str, Any] = {}
-
-    # Passively inspect small JSON responses from cart/checkout endpoints (no PII stored).
-    async def _on_cart_response(resp) -> None:
-        try:
-            rurl = resp.url.lower()
-            if not any(k in rurl for k in ("/cart.js", "/wc/store/v1/cart", "/api/cart", "payment_methods", "/checkout")):
-                return
-            ct = (resp.headers.get("content-type") or "").lower()
-            if "json" not in ct:
-                return
-            raw_text = (await resp.text())[:32_000]
-            import json as _json
-            data = _json.loads(raw_text)
-            if not isinstance(data, dict):
-                return
-            if data.get("currency"):
-                detected_checkout_data["currency"] = sanitize_text(str(data["currency"]), 12)
-            if isinstance(data.get("payment_methods"), list):
-                detected_checkout_data["payment_methods"] = [
-                    sanitize_text(str(m), 60) for m in data["payment_methods"][:20]
-                ]
-            if isinstance(data.get("totals"), dict) and data["totals"].get("currency_code"):
-                detected_checkout_data["currency"] = sanitize_text(str(data["totals"]["currency_code"]), 12)
-        except Exception:
-            pass
-
-    page.on("response", lambda r: _schedule_response_read(r, _on_cart_response))
+    attach_network_listeners(page, network_log, max_entries=250)
+    attach_payment_config_sniffer(page, payment_config_hits, detected_checkout_data)
 
     _btn_collector_js = """
         () => {
@@ -379,19 +540,22 @@ async def run_safe_cart_probe(
     """
 
     try:
-        # Step 1: Locate product page (try root first, then discovered product URLs)
+        # Step 1: Locate product page (try root first, then discovered product URLs,
+        # and also detect direct payment/donation forms).
         to_try = [root_url, *product_candidates]
         found_btn_handle = None
         chosen_product_url: str | None = None
+        direct_pay_detected = False
 
-        for target_url in to_try:
+        async def _try_find_atc(target_url: str, is_root: bool = False) -> bool:
+            nonlocal found_btn_handle, chosen_product_url, last_status, last_headers, direct_pay_detected
             try:
                 await validate_url(target_url, cache=session.dns_cache)
             except SSRFError:
-                continue
+                return False
             if time.monotonic() > deadline:
                 steps.append(_step("find_product", "warning", "Cart probe time budget reached.", target_url))
-                break
+                return False
             try:
                 _resp = await page.goto(target_url, wait_until="domcontentloaded", timeout=_remaining_ms())
                 if _resp:
@@ -406,26 +570,118 @@ async def run_safe_cart_probe(
                     pass
             except Exception as exc:
                 steps.append(_step("find_product", "warning", f"Could not load {target_url}: {exc}", target_url))
-                continue
+                return False
+
+            if is_root and await _detect_direct_payment_form(page):
+                direct_pay_detected = True
 
             # Skip out-of-stock products.
             try:
                 page_text = (await page.evaluate("() => (document.body?.innerText || '').slice(0, 4000)")).lower()
                 if any(k in page_text for k in ("out of stock", "hết hàng", "sold out", "tạm hết")):
                     steps.append(_step("find_product", "warning", f"Product appears out of stock: {target_url}", page.url))
-                    continue
+                    return False
             except Exception:
                 pass
 
             btn_info = await page.evaluate(_btn_collector_js)
-
             for info in btn_info:
                 if is_add_to_cart_candidate(info.get("text", ""), info):
                     found_btn_handle = info
                     chosen_product_url = page.url
-                    break
-            if found_btn_handle:
+                    return True
+            return False
+
+        for idx_t, target_url in enumerate(to_try):
+            if await _try_find_atc(target_url, is_root=(idx_t == 0)):
                 break
+
+        # Step 1b: 1-hop Category -> Product drill-down if landing & direct product URLs had no ATC button
+        if not found_btn_handle and not direct_pay_detected and category_candidates and time.monotonic() < deadline:
+            for cat_url in category_candidates:
+                if time.monotonic() >= deadline or found_btn_handle:
+                    break
+                try:
+                    await validate_url(cat_url, cache=session.dns_cache)
+                    _resp = await page.goto(cat_url, wait_until="domcontentloaded", timeout=_remaining_ms())
+                    if _resp:
+                        last_status = _resp.status
+                        try:
+                            last_headers = await _resp.all_headers()
+                        except Exception:
+                            pass
+                    try:
+                        await page.wait_for_load_state("networkidle", timeout=3500)
+                    except Exception:
+                        pass
+                except Exception as exc:
+                    steps.append(_step("drill_category", "warning", f"Could not load category {cat_url}: {exc}", cat_url))
+                    continue
+
+                drilled_products = await _extract_product_links_from_category(page, root_url, max_links=3)
+                if drilled_products:
+                    steps.append(
+                        _step(
+                            "drill_category",
+                            "ok",
+                            f"Drilled into category {cat_url} -> found {len(drilled_products)} candidate product link(s)",
+                            cat_url,
+                        )
+                    )
+                    emit(f"Cart probe: drilled category {cat_url} -> trying {len(drilled_products)} product(s)")
+                    for p_url in drilled_products:
+                        if await _try_find_atc(p_url, is_root=False):
+                            break
+                else:
+                    steps.append(
+                        _step("drill_category", "warning", f"No product links found on category page {cat_url}", cat_url)
+                    )
+
+        # Step 1c: Direct payment/donation form fallback (no cart required!)
+        if (not found_btn_handle or not chosen_product_url) and direct_pay_detected:
+            if page.url.rstrip("/") != root_url.rstrip("/"):
+                try:
+                    await validate_url(root_url, cache=session.dns_cache)
+                    _resp = await page.goto(root_url, wait_until="domcontentloaded", timeout=_remaining_ms())
+                    if _resp:
+                        last_status = _resp.status
+                        try:
+                            last_headers = await _resp.all_headers()
+                        except Exception:
+                            pass
+                    try:
+                        await page.wait_for_load_state("networkidle", timeout=3500)
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+            await _safely_probe_payment_method_tabs(page, steps)
+            pay_snap = await extract_page_snapshot(
+                page,
+                network_log=network_log,
+                main_response_headers=last_headers,
+                main_status=last_status,
+                requested_url=root_url,
+                tier=4,
+                js_probe_paths=js_probe_paths,
+                dom_prop_rules=dom_prop_rules,
+                payment_config_hits=payment_config_hits,
+            )
+            pay_snap["label"] = "checkout"
+            captured_pages.append(pay_snap)
+            result["status"] = "checkout_reached"
+            result["checkout_url"] = root_url
+            result["hard_stop_triggered"] = True
+            result["reason"] = (
+                "Detected direct payment/donation form on page; inspected payment methods without submitting (Hard Stop enforced)."
+            )
+            steps.append(_step("hard_stop", "ok", result["reason"], root_url))
+            emit(f"Cart probe: inspected direct payment form on {root_url} (Hard Stop enforced)")
+            if save_screenshots and screenshot_dir is not None:
+                shot = await capture_screenshot(page, screenshot_dir, "cart_probe_checkout.jpg", "Direct Payment Form (Hard Stop)", page.url)
+                if shot:
+                    screenshots.append(shot)
+            return _finish()
 
         if not found_btn_handle or not chosen_product_url:
             result["status"] = "failed"
@@ -568,6 +824,9 @@ async def run_safe_cart_probe(
             main_status=last_status,
             requested_url=cart_url,
             tier=4,
+            js_probe_paths=js_probe_paths,
+            dom_prop_rules=dom_prop_rules,
+            payment_config_hits=payment_config_hits,
         )
         cart_snap["label"] = "cart"
         captured_pages.append(cart_snap)
@@ -619,6 +878,10 @@ async def run_safe_cart_probe(
         checkout_host = (urlparse(final_checkout_url).hostname or "").lower().removeprefix("www.")
         root_host = (parsed_root.hostname or "").lower().removeprefix("www.")
         external_redirect = bool(root_host and checkout_host and checkout_host != root_host)
+        is_login_wall = any(k in low_url for k in ("/login", "/signin", "/account/login", "/dang-nhap"))
+        if not external_redirect and not is_login_wall:
+            await _safely_probe_payment_method_tabs(page, steps)
+
         checkout_snap = await extract_page_snapshot(
             page,
             network_log=network_log,
@@ -626,6 +889,9 @@ async def run_safe_cart_probe(
             main_status=last_status,
             requested_url=checkout_target,
             tier=4,
+            js_probe_paths=js_probe_paths,
+            dom_prop_rules=dom_prop_rules,
+            payment_config_hits=payment_config_hits,
         )
         checkout_snap["label"] = "checkout"
         captured_pages.append(checkout_snap)
@@ -637,7 +903,7 @@ async def run_safe_cart_probe(
                 "captured its signals but did not proceed on the payment host."
             )
             steps.append(_step("visit_checkout", "warning", result["reason"], final_checkout_url))
-        elif any(k in low_url for k in ("/login", "/signin", "/account/login", "/dang-nhap")):
+        elif is_login_wall:
             result["status"] = "login_required"
             result["reason"] = "Checkout redirected to a login wall; stopped safely without creating an account."
             result["hard_stop_triggered"] = True
@@ -747,6 +1013,8 @@ async def run_tier4(
                 screenshot_dir=screenshot_dir,
                 timeout=min(45.0, remaining),
                 on_event=on_event,
+                js_probe_paths=js_probe_paths,
+                dom_prop_rules=dom_prop_rules,
             )
             crawled_pages.extend(cart_pages)
             screenshots.extend(cart_result.get("screenshots") or [])

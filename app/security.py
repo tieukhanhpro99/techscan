@@ -79,8 +79,11 @@ def is_ip_blocked(ip_str: str) -> bool:
 def validate_url_syntax(url: str) -> ParseResult:
     if not url or not isinstance(url, str):
         raise SSRFError("URL must be a non-empty string")
+    cleaned = url.strip()
+    if re.search(r"\s", cleaned):
+        raise SSRFError("URL must not contain whitespace (did you paste multiple URLs?)")
     try:
-        parsed = urlparse(url.strip())
+        parsed = urlparse(cleaned)
         # Accessing .port / .hostname can raise ValueError (malformed IPv6, bad port)
         _port = parsed.port
         _host = parsed.hostname

@@ -452,10 +452,10 @@ class ScanPipeline:
                             root_url=final_url,
                             proxy_url=proxy_url,
                             dns_cache=dns_cache,
-                            max_bundles=4,
-                            max_bytes=350_000,
+                            max_bundles=6,
+                            max_bytes=700_000,
                         ),
-                        timeout=8.0,
+                        timeout=12.0,
                     )
                 except Exception:
                     js_bundles = []
@@ -485,6 +485,7 @@ class ScanPipeline:
                 oidc_config=tier2_res.get("oidc_config"),
                 csp_domains=csp_domains,
                 checkout_data=cart_probe_result.get("detected_checkout_data"),
+                technologies=technologies,
             )
 
             grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)

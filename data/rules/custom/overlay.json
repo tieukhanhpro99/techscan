@@ -593,6 +593,7 @@
     "scriptSrc": ["js\\.stripe\\.com/v([0-9]+)\\;version:\\1", "checkout\\.stripe\\.com"],
     "iframe": ["js\\.stripe\\.com", "hooks\\.stripe\\.com", "checkout\\.stripe\\.com"],
     "network": ["api\\.stripe\\.com", "m\\.stripe\\.network", "r\\.stripe\\.com", "checkout\\.stripe\\.com"],
+    "bundle": ["js\\.stripe\\.com", "loadStripe", "stripePublishableKey", "pk_live_[A-Za-z0-9]{20,}"],
     "js": { "Stripe": "" }
   },
   "PayPal": {
@@ -600,6 +601,7 @@
     "scriptSrc": ["paypal\\.com/sdk/js", "paypalobjects\\.com"],
     "iframe": ["paypal\\.com/smart/buttons", "paypal\\.com/checkout"],
     "network": ["api\\.paypal\\.com", "paypal\\.com", "paypalobjects\\.com"],
+    "bundle": ["paypal\\.com/sdk/js", "paypalobjects\\.com", "paypalClientId"],
     "js": { "paypal.Buttons": "", "paypal.FUNDING": "" }
   },
   "Braintree": {
@@ -607,6 +609,7 @@
     "scriptSrc": ["js\\.braintreegateway\\.com"],
     "iframe": ["assets\\.braintreegateway\\.com"],
     "network": ["braintreegateway\\.com", "braintree-api\\.com"],
+    "bundle": ["braintreegateway\\.com", "braintree-web", "braintreeToken"],
     "js": { "braintree": "" }
   },
   "Adyen": {
@@ -614,6 +617,7 @@
     "scriptSrc": ["checkoutshopper-.*\\.adyen\\.com"],
     "iframe": ["adyen\\.com"],
     "network": ["checkoutshopper-.*\\.adyen\\.com", "adyenpayments\\.com"],
+    "bundle": ["checkoutshopper-", "AdyenCheckout", "adyenClientKey", "adyenpayments\\.com"],
     "js": { "AdyenCheckout": "" }
   },
   "Square": {
@@ -621,6 +625,7 @@
     "scriptSrc": ["web\\.squarecdn\\.com", "js\\.squareup\\.com"],
     "iframe": ["squarecdn\\.com", "squareup\\.com"],
     "network": ["pci-connect\\.squareup\\.com", "squarecdn\\.com"],
+    "bundle": ["web\\.squarecdn\\.com", "squareApplicationId", "pci-connect\\.squareup\\.com"],
     "js": { "Square.payments": "" }
   },
   "Shopify Payments": {
@@ -635,18 +640,21 @@
     "scriptSrc": ["x\\.klarnacdn\\.net", "js\\.klarna\\.com"],
     "iframe": ["klarna\\.com", "klarnacdn\\.net"],
     "network": ["klarna\\.com", "klarnacdn\\.net"],
+    "bundle": ["klarnacdn\\.net", "Klarna\\.Payments"],
     "js": { "Klarna": "" }
   },
   "Afterpay": {
     "categories": ["Payment Providers"],
     "scriptSrc": ["js\\.afterpay\\.com", "portal\\.afterpay\\.com", "static\\.afterpay\\.com"],
     "network": ["afterpay\\.com", "clearpay\\.co\\.uk"],
+    "bundle": ["js\\.afterpay\\.com", "portal\\.afterpay\\.com"],
     "js": { "Afterpay": "" }
   },
   "Authorize.net": {
     "categories": ["Payment Providers"],
     "scriptSrc": ["jstest\\.authorize\\.net", "js\\.authorize\\.net"],
     "network": ["authorize\\.net"],
+    "bundle": ["Accept\\.dispatchData", "js\\.authorize\\.net", "jstest\\.authorize\\.net"],
     "js": { "Accept.dispatchData": "" }
   },
   "Checkout.com": {
@@ -654,6 +662,7 @@
     "scriptSrc": ["cdn\\.checkout\\.com/js/framesv2"],
     "iframe": ["checkout\\.com"],
     "network": ["api\\.checkout\\.com", "cdn\\.checkout\\.com"],
+    "bundle": ["cdn\\.checkout\\.com/js/framesv2"],
     "js": { "Frames": "" }
   },
   "Paddle": {
@@ -661,12 +670,14 @@
     "scriptSrc": ["cdn\\.paddle\\.com/paddle/"],
     "iframe": ["buy\\.paddle\\.com", "checkout\\.paddle\\.com"],
     "network": ["paddle\\.com"],
+    "bundle": ["cdn\\.paddle\\.com/paddle/"],
     "js": { "Paddle": "" }
   },
   "Lemon Squeezy": {
     "categories": ["Payment Providers"],
     "scriptSrc": ["assets\\.lemonsqueezy\\.com/lemon\\.js"],
     "network": ["lemonsqueezy\\.com"],
+    "bundle": ["assets\\.lemonsqueezy\\.com/lemon\\.js", "createLemonSqueezy"],
     "js": { "createLemonSqueezy": "", "LemonSqueezy": "" }
   },
   "Apple Pay": {
@@ -688,6 +699,7 @@
     "scriptSrc": ["checkout\\.razorpay\\.com"],
     "iframe": ["api\\.razorpay\\.com"],
     "network": ["razorpay\\.com"],
+    "bundle": ["checkout\\.razorpay\\.com", "rzp_live_[A-Za-z0-9]{10,}"],
     "js": { "Razorpay": "" }
   },
   "VNPay": {
@@ -695,6 +707,7 @@
     "scriptSrc": ["pay\\.vnpay\\.vn", "vnpayment\\.vn"],
     "iframe": ["vnpayment\\.vn", "pay\\.vnpay\\.vn"],
     "network": ["vnpayment\\.vn", "vnpay\\.vn"],
+    "bundle": ["vnpayment\\.vn", "vnp_TxnRef", "vnp_TmnCode"],
     "html": ["vnpay", "vnp_TxnRef", "VNPAY-QR"]
   },
   "MoMo": {
@@ -702,6 +715,7 @@
     "scriptSrc": ["momo\\.vn", "momocdn\\.net"],
     "iframe": ["payment\\.momo\\.vn"],
     "network": ["payment\\.momo\\.vn", "momo\\.vn", "momocdn\\.net"],
+    "bundle": ["payment\\.momo\\.vn", "momoPartnerCode"],
     "html": ["momo-payment", "thanh toán momo", "ví momo"]
   },
   "ZaloPay": {
@@ -709,6 +723,7 @@
     "scriptSrc": ["zalopay\\.vn", "zalopay\\.com\\.vn", "zlp\\.vn"],
     "iframe": ["zalopay\\.vn", "zalopay\\.com\\.vn"],
     "network": ["zalopay\\.vn", "zalopay\\.com\\.vn"],
+    "bundle": ["zalopay\\.vn", "zalopayAppId"],
     "html": ["zalopay", "thanh toán zalopay"]
   },
   "OnePay": {
@@ -716,6 +731,7 @@
     "scriptSrc": ["onepay\\.vn"],
     "iframe": ["onepay\\.vn"],
     "network": ["onepay\\.vn", "mtf\\.onepay\\.vn"],
+    "bundle": ["onepay\\.vn", "vpc_Merchant"],
     "html": ["onepay"]
   },
   "PayOS": {
@@ -723,6 +739,7 @@
     "scriptSrc": ["payos\\.vn", "cdn\\.payos\\.vn"],
     "iframe": ["pay\\.payos\\.vn"],
     "network": ["api-merchant\\.payos\\.vn", "payos\\.vn"],
+    "bundle": ["api-merchant\\.payos\\.vn", "PayOSCheckout"],
     "js": { "PayOSCheckout": "" }
   },
   "SePay": {
@@ -773,6 +790,332 @@
     "scriptSrc": ["kredivo\\.com", "kredivo\\.vn"],
     "network": ["kredivo\\.com", "kredivo\\.vn"],
     "html": ["kredivo"]
+  },
+  "CardConnect / CardPointe": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cardconnect\\.com", "cardpointe\\.com"],
+    "iframe": ["cardconnect\\.com", "cardpointe\\.com"],
+    "network": ["cardconnect\\.com", "cardpointe\\.com"],
+    "bundle": ["HostedPageCardConnect", "card-connect-form-wrapper", "cardconnect\\.com", "cardpointe\\.com"],
+    "js": { "CardConnect": "" }
+  },
+  "Worldpay / Vantiv": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["eprotect\\.vantivcnp\\.com", "payments\\.worldpay\\.com", "worldpay\\.com"],
+    "iframe": ["eprotect\\.vantiv", "payments\\.worldpay\\.com"],
+    "network": ["eprotect\\.vantiv", "worldpay\\.com", "vantivcnp\\.com"],
+    "bundle": ["eprotect\\.vantiv", "vantivcnp\\.com", "Worldpay\\.useTemplateForm", "vantiv-eprotect"],
+    "js": { "Vantiv": "", "eProtect": "", "Worldpay": "" }
+  },
+  "Fiserv / First Data": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["payeezy\\.com", "fiserv\\.com", "firstdata\\.com"],
+    "iframe": ["payeezy\\.com", "connect\\.firstdata\\.com"],
+    "network": ["payeezy\\.com", "fiserv\\.com", "firstdata\\.com"],
+    "bundle": ["payeezy\\.com", "firstdata\\.com", "fiservapis\\.com"]
+  },
+  "Clover": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["checkout\\.clover\\.com/sdk\\.js", "sandbox\\.dev\\.clover\\.com/sdk\\.js"],
+    "iframe": ["checkout\\.clover\\.com", "clover\\.com"],
+    "network": ["clover\\.com"],
+    "bundle": ["checkout\\.clover\\.com/sdk\\.js", "cloverPublicKey"],
+    "js": { "Clover": "" }
+  },
+  "CyberSource": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["flex\\.cybersource\\.com", "secureacceptance\\.cybersource\\.com"],
+    "iframe": ["cybersource\\.com"],
+    "network": ["cybersource\\.com"],
+    "bundle": ["flex\\.cybersource\\.com", "cybersource\\.com", "microform"],
+    "js": { "CyberSource": "" }
+  },
+  "Global Payments / Heartland": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.globalpay\\.com", "heartlandportico\\.com", "api2\\.heartlandportico\\.com"],
+    "iframe": ["globalpay\\.com", "heartlandportico\\.com"],
+    "network": ["globalpay\\.com", "heartlandportico\\.com"],
+    "bundle": ["js\\.globalpay\\.com", "heartlandportico\\.com"],
+    "js": { "Heartland": "", "GlobalPayments": "" }
+  },
+  "Elavon / Converge": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["convergepay\\.com", "elavon\\.com"],
+    "iframe": ["convergepay\\.com"],
+    "network": ["convergepay\\.com", "elavon\\.com"],
+    "bundle": ["ConvergeEmbeddedPayment", "convergepay\\.com"],
+    "js": { "ConvergeEmbeddedPayment": "" }
+  },
+  "NMI": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["secure\\.networkmerchants\\.com/token/Collect\\.js", "secure\\.nmi\\.com/token/Collect\\.js"],
+    "iframe": ["networkmerchants\\.com", "secure\\.nmi\\.com"],
+    "network": ["networkmerchants\\.com", "secure\\.nmi\\.com"],
+    "bundle": ["CollectJS", "networkmerchants\\.com", "secure\\.nmi\\.com/token"],
+    "js": { "CollectJS": "" }
+  },
+  "Stax / Fattmerchant": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["fattmerchant\\.com", "staxpayments\\.com"],
+    "iframe": ["fattmerchant\\.com", "staxpayments\\.com"],
+    "network": ["fattmerchant\\.com", "staxpayments\\.com"],
+    "bundle": ["StaxJs", "FattJs", "fattmerchant\\.com", "staxpayments\\.com"],
+    "js": { "StaxJs": "", "FattJs": "" }
+  },
+  "BluePay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["bluepay\\.com"],
+    "network": ["secure\\.bluepay\\.com", "bluepay\\.com"],
+    "bundle": ["secure\\.bluepay\\.com"]
+  },
+  "Nuvei": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cdn\\.safecharge\\.com", "nuvei\\.com"],
+    "iframe": ["safecharge\\.com", "nuvei\\.com"],
+    "network": ["safecharge\\.com", "nuvei\\.com"],
+    "bundle": ["cdn\\.safecharge\\.com", "SafeCharge"],
+    "js": { "Nuvei": "", "SafeCharge": "" }
+  },
+  "Paysafe": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["hosted\\.paysafe\\.com"],
+    "iframe": ["hosted\\.paysafe\\.com", "paysafe\\.com"],
+    "network": ["paysafe\\.com"],
+    "bundle": ["hosted\\.paysafe\\.com"],
+    "js": { "Paysafe": "" }
+  },
+  "Shift4": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.dev\\.shift4\\.com", "js\\.shift4\\.com"],
+    "network": ["api\\.shift4\\.com", "js\\.shift4\\.com"],
+    "bundle": ["js\\.shift4\\.com"]
+  },
+  "FreedomPay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["hpc\\.freedompay\\.com", "freedompay\\.com"],
+    "iframe": ["hpc\\.freedompay\\.com"],
+    "network": ["freedompay\\.com"],
+    "bundle": ["hpc\\.freedompay\\.com"]
+  },
+  "Moneris": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["gateway\\.moneris\\.com", "esqa\\.moneris\\.com"],
+    "iframe": ["gateway\\.moneris\\.com"],
+    "network": ["moneris\\.com"],
+    "bundle": ["gateway\\.moneris\\.com"]
+  },
+  "QuickBooks Payments": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["payments\\.intuit\\.com", "api\\.intuit\\.com/quickbooks"],
+    "network": ["payments\\.intuit\\.com", "quickbooks\\.intuit\\.com"],
+    "bundle": ["payments\\.intuit\\.com"]
+  },
+  "MeevoPay": {
+    "categories": ["Payment Providers"],
+    "network": ["meevopay\\.com"],
+    "bundle": ["MeevoPay", "meevo-pay", "meevoPay"]
+  },
+  "Affirm": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cdn1\\.affirm\\.com", "cdn1-sandbox\\.affirm\\.com"],
+    "iframe": ["affirm\\.com"],
+    "network": ["affirm\\.com"],
+    "bundle": ["cdn1\\.affirm\\.com", "affirmPublicKey"],
+    "js": { "affirm": "" }
+  },
+  "Sezzle": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["widget\\.sezzle\\.com", "checkout-sdk\\.sezzle\\.com"],
+    "iframe": ["sezzle\\.com"],
+    "network": ["sezzle\\.com"],
+    "bundle": ["widget\\.sezzle\\.com", "sezzlePublicKey"],
+    "js": { "Sezzle": "" }
+  },
+  "Zip / Quadpay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cdn\\.quadpay\\.com", "static\\.zip\\.co", "zipmoney\\.com\\.au"],
+    "network": ["quadpay\\.com", "zip\\.co"],
+    "bundle": ["cdn\\.quadpay\\.com", "static\\.zip\\.co"],
+    "js": { "quadpay": "" }
+  },
+  "Amazon Pay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["static-na\\.payments-amazon\\.com", "static-eu\\.payments-amazon\\.com"],
+    "iframe": ["payments-amazon\\.com"],
+    "network": ["payments-amazon\\.com"],
+    "bundle": ["payments-amazon\\.com", "amazon\\.Pay\\.renderButton"],
+    "js": { "amazon.Pay": "" }
+  },
+  "Venmo": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["venmo\\.com"],
+    "network": ["venmo\\.com"],
+    "bundle": ["paypal\\.FUNDING\\.VENMO", "braintree\\.venmo"]
+  },
+  "Cash App Pay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["kit\\.cash\\.app"],
+    "network": ["api\\.cash\\.app", "kit\\.cash\\.app"],
+    "bundle": ["kit\\.cash\\.app", "cashAppPay"]
+  },
+  "Recurly": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.recurly\\.com"],
+    "iframe": ["api\\.recurly\\.com", "js\\.recurly\\.com"],
+    "network": ["api\\.recurly\\.com", "js\\.recurly\\.com"],
+    "bundle": ["js\\.recurly\\.com", "recurlyPublicKey"],
+    "js": { "recurly": "" }
+  },
+  "Chargebee": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.chargebee\\.com"],
+    "iframe": ["chargebee\\.com"],
+    "network": ["chargebee\\.com"],
+    "bundle": ["js\\.chargebee\\.com", "Chargebee\\.init"],
+    "js": { "Chargebee": "" }
+  },
+  "Zuora": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["static\\.zuora\\.com"],
+    "iframe": ["zuora\\.com"],
+    "network": ["zuora\\.com"],
+    "bundle": ["static\\.zuora\\.com"]
+  },
+  "FastSpring": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["d1f8f9xcsvx3ha\\.cloudfront\\.net/sbl/", "fastspring\\.com"],
+    "iframe": ["fastspring\\.com", "onfastspring\\.com"],
+    "network": ["fastspring\\.com", "onfastspring\\.com"],
+    "bundle": ["fastspring\\.builder", "onfastspring\\.com"],
+    "js": { "fastspring": "" }
+  },
+  "2Checkout / Verifone": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["2checkout\\.com", "secure\\.2checkout\\.com"],
+    "network": ["2checkout\\.com", "verifone\\.cloud"],
+    "bundle": ["TwoCoInlineCart", "secure\\.2checkout\\.com"],
+    "js": { "TwoCoInlineCart": "" }
+  },
+  "Mollie": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.mollie\\.com"],
+    "iframe": ["js\\.mollie\\.com"],
+    "network": ["js\\.mollie\\.com", "api\\.mollie\\.com"],
+    "bundle": ["js\\.mollie\\.com"],
+    "js": { "Mollie": "" }
+  },
+  "PayU": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["secure\\.payu\\.com", "checkoutstatic\\.payu\\.in"],
+    "network": ["payu\\.com", "payu\\.in", "payu\\.pl"],
+    "bundle": ["secure\\.payu\\.com", "checkoutstatic\\.payu\\.in"]
+  },
+  "MercadoPago": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["sdk\\.mercadopago\\.com", "secure\\.mlstatic\\.com/sdk/javascript/v1/mercadopago\\.js"],
+    "network": ["api\\.mercadopago\\.com", "mercadopago\\.com"],
+    "bundle": ["sdk\\.mercadopago\\.com"],
+    "js": { "MercadoPago": "" }
+  },
+  "GoCardless": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["pay\\.gocardless\\.com"],
+    "network": ["gocardless\\.com"],
+    "bundle": ["pay\\.gocardless\\.com"],
+    "js": { "GoCardless": "" }
+  },
+  "Flywire": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["payment\\.flywire\\.com", "artifacts\\.flywire\\.com"],
+    "iframe": ["flywire\\.com"],
+    "network": ["flywire\\.com"],
+    "bundle": ["FlywirePayment", "artifacts\\.flywire\\.com"],
+    "js": { "FlywirePayment": "" }
+  },
+  "CharityEngine": {
+    "categories": ["Payment Providers"],
+    "url": ["charityengine\\.net"],
+    "scriptSrc": ["charityengine\\.net"],
+    "network": ["charityengine\\.net"],
+    "html": ["CharityEngine", "charityengine\\.net"]
+  },
+  "Blackbaud": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["payments\\.blackbaud\\.com", "sky\\.blackbaudcdn\\.net"],
+    "iframe": ["payments\\.blackbaud\\.com"],
+    "network": ["blackbaud\\.com", "blackbaudcdn\\.net"],
+    "bundle": ["payments\\.blackbaud\\.com"],
+    "js": { "Blackbaud": "" }
+  },
+  "Donorbox": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["donorbox\\.org/widget\\.js"],
+    "iframe": ["donorbox\\.org"],
+    "network": ["donorbox\\.org"],
+    "bundle": ["donorbox\\.org/widget\\.js"],
+    "js": { "Donorbox": "" }
+  },
+  "Givebutter": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["widgets\\.givebutter\\.com", "js\\.givebutter\\.com"],
+    "iframe": ["givebutter\\.com"],
+    "network": ["givebutter\\.com"],
+    "bundle": ["widgets\\.givebutter\\.com"]
+  },
+  "Xendit": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.xendit\\.co"],
+    "iframe": ["checkout\\.xendit\\.co"],
+    "network": ["api\\.xendit\\.co", "xendit\\.co"],
+    "bundle": ["js\\.xendit\\.co", "xnd_public_"],
+    "js": { "Xendit": "" }
+  },
+  "Midtrans": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["app\\.midtrans\\.com/snap/snap\\.js", "app\\.sandbox\\.midtrans\\.com/snap/snap\\.js"],
+    "iframe": ["app\\.midtrans\\.com"],
+    "network": ["midtrans\\.com"],
+    "bundle": ["app\\.midtrans\\.com/snap/snap\\.js", "Mid-client-"],
+    "js": { "snap.pay": "" }
+  },
+  "Omise / Opn": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cdn\\.omise\\.co/omise\\.js"],
+    "network": ["api\\.omise\\.co", "vault\\.omise\\.co", "omise\\.co"],
+    "bundle": ["cdn\\.omise\\.co/omise\\.js"],
+    "js": { "Omise": "", "OmiseCard": "" }
+  },
+  "2C2P": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["2c2p\\.com"],
+    "iframe": ["2c2p\\.com"],
+    "network": ["2c2p\\.com"],
+    "bundle": ["2c2p\\.com"]
+  },
+  "Payoo": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["payoo\\.vn"],
+    "iframe": ["payoo\\.vn"],
+    "network": ["payoo\\.vn", "newsandbox\\.payoo\\.com\\.vn"],
+    "html": ["payoo\\.vn", "payoo"]
+  },
+  "VTC Pay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["vtcpay\\.vn"],
+    "network": ["vtcpay\\.vn", "alpha1\\.vtcpay\\.vn"],
+    "html": ["vtcpay"]
+  },
+  "AppotaPay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["appotapay\\.com"],
+    "network": ["appotapay\\.com", "payment\\.appotapay\\.com"],
+    "html": ["appotapay"]
+  },
+  "NextPay / mPOS": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["nextpay\\.vn", "mpos\\.vn"],
+    "network": ["nextpay\\.vn", "mpos\\.vn"],
+    "html": ["nextpay\\.vn", "mpos\\.vn"]
   },
 
   "Google Analytics 4": {

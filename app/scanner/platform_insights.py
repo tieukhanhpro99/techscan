@@ -49,6 +49,7 @@ def extract_platform_insights(
     oidc_config: dict[str, Any] | None = None,
     csp_domains: list[dict[str, str]] | None = None,
     checkout_data: dict[str, Any] | None = None,
+    technologies: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Derive deep platform-specific insights from already-collected signals."""
     insights: dict[str, Any] = {}
@@ -182,6 +183,40 @@ def extract_platform_insights(
 
     if checkout_data:
         insights["checkout_data"] = checkout_data
+
+    # Distinguish active/configured payment gateways vs bundled/badge-only mentions.
+    active_signal_types = {
+        "network", "iframe", "scriptSrc", "js", "xhr_payment_config", "probe",
+        "payment_form_action", "payment_link", "payment_form_option",
+        "header", "cookie", "url", "html",
+    }
+    bundled_signal_types = {"js_bundle (supported)", "js_bundle", "payment_badge", "csp_domain"}
+    active_providers: list[str] = []
+    bundled_only: list[str] = []
+    for tech in technologies or []:
+        if tech.get("display_group") != "Payment Providers":
+            continue
+        evs = tech.get("evidence") or []
+        sigs = {str(e.get("signal_type") or "") for e in evs}
+        name = str(tech.get("name") or "")
+        if not name:
+            continue
+        if sigs & active_signal_types:
+            active_providers.append(name)
+        elif sigs and sigs.issubset(bundled_signal_types | {"implied"}):
+            bundled_only.append(name)
+
+    payment_forms_count = sum(
+        len((p.get("payment_forms") or {}).get("forms") or [])
+        for p in pages
+        if (p.get("payment_forms") or {}).get("forms")
+    )
+    if active_providers or bundled_only or payment_forms_count:
+        insights["payment_summary"] = {
+            "active_providers": sorted(dict.fromkeys(active_providers)),
+            "bundled_or_badge_only": sorted(dict.fromkeys(bundled_only)),
+            "payment_forms_count": payment_forms_count,
+        }
 
     if csp_domains:
         insights["csp_third_party_count"] = len(csp_domains)

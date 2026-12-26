@@ -35,12 +35,19 @@ export function ScanForm({ loading, error, onSubmit }: ScanFormProps) {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [proxyUrl, setProxyUrl] = useState('')
   const [showProxy, setShowProxy] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(null)
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!url.trim()) return
+    const trimmed = url.trim()
+    if (!trimmed) return
+    if (/\s/.test(trimmed)) {
+      setLocalError('URL contains spaces — please enter a single URL.')
+      return
+    }
+    setLocalError(null)
     onSubmit({
-      url: url.trim(),
+      url: trimmed,
       depth,
       max_pages: maxPages,
       use_stealth: useStealth,
@@ -74,7 +81,10 @@ export function ScanForm({ loading, error, onSubmit }: ScanFormProps) {
               type="text"
               required
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => {
+                setUrl(e.target.value)
+                if (localError) setLocalError(null)
+              }}
               placeholder="https://example.com or store.vn"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 py-3 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
             />
@@ -89,9 +99,9 @@ export function ScanForm({ loading, error, onSubmit }: ScanFormProps) {
           </button>
         </div>
 
-        {error && (
+        {(localError || error) && (
           <div className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
-            {error}
+            {localError || error}
           </div>
         )}
 

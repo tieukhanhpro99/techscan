@@ -746,10 +746,13 @@ class RuleEngine:
                         ok, ver, conf = _build_match_check(pat, b_text)
                         if ok:
                             m = pat.regex.search(b_text) if pat.regex else None
+                            is_pay = rule.display_group == "Payment Providers"
+                            sig_type = "js_bundle (supported)" if is_pay else "js_bundle"
+                            use_conf = min(conf, 75) if is_pay else min(conf, 90)
                             record_match(
-                                rule, 3, "js_bundle",
+                                rule, 3, sig_type,
                                 m.group(0) if m else pat.raw,
-                                b_url, pat.raw, ver, min(conf, 90),
+                                b_url, pat.raw, ver, use_conf,
                             )
                             break
 
@@ -983,6 +986,139 @@ class RuleEngine:
                             snippet = m.group(0) if m else pat.raw
                             record_match(rule, tier, "html", snippet, page_url, pat.raw, ver, conf)
 
+        # Direct Payment Form / Pay Link / Badge / XHR Payment Config matching
+        for page in pages:
+            page_url = str(page.get("url") or root_url)
+            tier = int(page.get("tier") or 3)
+
+            # Passive XHR JSON payment config hits (high confidence)
+            for hit in page.get("payment_config_hits") or []:
+                prov = str(hit.get("provider") or "")
+                rule = self.rules.get(prov)
+                if not rule:
+                    continue
+                record_match(
+                    rule,
+                    tier,
+                    "xhr_payment_config",
+                    str(hit.get("detail") or prov),
+                    str(hit.get("url") or page_url),
+                    prov,
+                    None,
+                    92,
+                    direct=True,
+                )
+
+            pforms = page.get("payment_forms") or {}
+            # 1. Form actions & outbound pay links
+            for form in pforms.get("forms") or []:
+                action = str(form.get("action") or "")
+                if action and action.startswith(("http://", "https://")):
+                    for rule in self.rules.values():
+                        if rule.display_group != "Payment Providers":
+                            continue
+                        for pat in (*rule.network, *rule.iframe, *rule.script_src):
+                            ok, ver, _ = _build_match_check(pat, action)
+                            if ok:
+                                matched_domains.add(_extract_base_host(action))
+                                record_match(rule, tier, "payment_form_action", action, page_url, pat.raw, ver, 85, direct=True)
+                                break
+                    for prov, pat_re in _PAYMENT_FORM_PATTERNS:
+                        rule = self.rules.get(prov)
+                        if rule and pat_re.search(action):
+                            record_match(rule, tier, "payment_form_action", f"form action: {action}", page_url, pat_re.pattern, None, 85, direct=True)
+
+                # 2. Payment form fields (ONLY on forms with payment/invoice/donation context)
+                fields = form.get("fields") or []
+                form_ctx = " ".join([
+                    action,
+                    str(form.get("id") or ""),
+                    str(form.get("class") or ""),
+                    " ".join(str(f.get("name") or "") + " " + str(f.get("id") or "") for f in fields),
+                ]).lower()
+                is_pay_form = bool(_PAY_FORM_CONTEXT_RE.search(form_ctx))
+                if not is_pay_form:
+                    continue
+                for f in fields:
+                    fname = str(f.get("name") or "")
+                    fid = str(f.get("id") or "")
+                    fval = str(f.get("value") or "")
+                    flabel = str(f.get("label") or "")
+                    hay_candidates: list[tuple[str, str]] = []
+                    if fval:
+                        hay_candidates.append((fval, f"{fname or fid}={fval}"))
+                    if flabel:
+                        hay_candidates.append((flabel, f"{fname or fid} ({flabel})"))
+                    if fname:
+                        hay_candidates.append((fname, f"field {fname}"))
+                    for opt in f.get("options") or []:
+                        oval = str(opt.get("value") or "")
+                        olbl = str(opt.get("label") or "")
+                        if oval:
+                            hay_candidates.append((oval, f"{fname}={oval}"))
+                        if olbl:
+                            hay_candidates.append((olbl, f"{fname} ({olbl})"))
+                    for hay, desc in hay_candidates:
+                        for prov, pat_re in _PAYMENT_FORM_PATTERNS:
+                            rule = self.rules.get(prov)
+                            if rule and pat_re.search(hay):
+                                record_match(
+                                    rule,
+                                    tier,
+                                    "payment_form_option",
+                                    f"Payment form option: {desc}",
+                                    page_url,
+                                    pat_re.pattern,
+                                    None,
+                                    80,
+                                    direct=True,
+                                )
+
+            for link in pforms.get("payLinks") or []:
+                link_s = str(link or "")
+                if not link_s:
+                    continue
+                link_host = _extract_base_host(link_s)
+                if root_host and _is_same_site(link_host, root_host):
+                    continue
+                for rule in self.rules.values():
+                    if rule.display_group != "Payment Providers":
+                        continue
+                    for pat in (*rule.network, *rule.iframe, *rule.script_src):
+                        ok, ver, _ = _build_match_check(pat, link_s)
+                        if ok:
+                            matched_domains.add(link_host)
+                            record_match(rule, tier, "payment_link", link_s, page_url, pat.raw, ver, 85, direct=True)
+                            break
+                for prov, pat_re in _PAYMENT_FORM_PATTERNS:
+                    rule = self.rules.get(prov)
+                    if rule and pat_re.search(link_s):
+                        record_match(rule, tier, "payment_link", f"Hosted pay link: {link_s}", page_url, pat_re.pattern, None, 85, direct=True)
+
+            # 3. Payment badges (lower confidence, direct=False)
+            for badge in pforms.get("badges") or []:
+                btext = " ".join([
+                    str(badge.get("alt") or ""),
+                    str(badge.get("src") or ""),
+                    str(badge.get("aria_label") or ""),
+                ]).strip()
+                if not btext:
+                    continue
+                for prov, pat_re in _PAYMENT_FORM_PATTERNS:
+                    rule = self.rules.get(prov)
+                    if rule and pat_re.search(btext):
+                        record_match(
+                            rule,
+                            tier,
+                            "payment_badge",
+                            f"Payment badge: {btext[:80]}",
+                            page_url,
+                            pat_re.pattern,
+                            None,
+                            65,
+                            direct=False,
+                        )
+
         # Excludes first: an excluded tech must not imply others.
         def _apply_excludes() -> None:
             excluded_now: set[str] = set()
@@ -1161,11 +1297,104 @@ def _is_same_site(host: str, root_host: str) -> bool:
     return False
 
 
+_PAY_FORM_CONTEXT_RE = re.compile(
+    r"(pay|payment|pay-online|payon|checkout|donate|donation|invoice|amount|billing|egift|method|gateway|cardnumber|cvv|vnp_)",
+    re.IGNORECASE,
+)
+
+# Word-boundary payment provider patterns for form options, actions, links, and badges.
+# Strictly specific provider tokens — NO generic words like "card", "bank", or "cash".
+_PAYMENT_FORM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Stripe", re.compile(r"\bstripe\b|stripetoken|stripe_pk", re.IGNORECASE)),
+    ("PayPal", re.compile(r"\bpaypal\b|paypalobjects", re.IGNORECASE)),
+    ("Braintree", re.compile(r"\bbraintree\b|braintree_nonce", re.IGNORECASE)),
+    ("Adyen", re.compile(r"\badyen\b", re.IGNORECASE)),
+    ("Square", re.compile(r"\bsquareup\b|\bsquare\s*pay\b|\bsquare\s*web\b", re.IGNORECASE)),
+    ("CardConnect / CardPointe", re.compile(r"\bcardconnect\b|\bcardpointe\b", re.IGNORECASE)),
+    ("Worldpay / Vantiv", re.compile(r"\bworldpay\b|\bvantiv\b", re.IGNORECASE)),
+    ("Fiserv / First Data", re.compile(r"\bfiserv\b|\bfirst\s*data\b|\bfirstdata\b|\bpayeezy\b", re.IGNORECASE)),
+    ("Clover", re.compile(r"\bclover\b", re.IGNORECASE)),
+    ("Authorize.net", re.compile(r"authorize\.net|\bauthorizenet\b|\bx_login\b", re.IGNORECASE)),
+    ("CyberSource", re.compile(r"\bcybersource\b", re.IGNORECASE)),
+    ("Elavon / Converge", re.compile(r"\belavon\b|\bconvergepay\b|\bconverge\b", re.IGNORECASE)),
+    ("Global Payments / Heartland", re.compile(r"global\s*payments|\bglobalpayments\b|\bheartland\b", re.IGNORECASE)),
+    ("NMI", re.compile(r"\bnmi\b|networkmerchants|collect\.js", re.IGNORECASE)),
+    ("Stax / Fattmerchant", re.compile(r"\bfattmerchant\b|\bstax\s*pay\b|\bstaxpayments\b", re.IGNORECASE)),
+    ("BluePay", re.compile(r"\bbluepay\b", re.IGNORECASE)),
+    ("Nuvei", re.compile(r"\bnuvei\b|\bsafecharge\b", re.IGNORECASE)),
+    ("Paysafe", re.compile(r"\bpaysafe\b", re.IGNORECASE)),
+    ("Shift4", re.compile(r"\bshift4\b", re.IGNORECASE)),
+    ("FreedomPay", re.compile(r"\bfreedompay\b", re.IGNORECASE)),
+    ("Moneris", re.compile(r"\bmoneris\b", re.IGNORECASE)),
+    ("QuickBooks Payments", re.compile(r"\bquickbooks\b|\bintuit\s*payments\b", re.IGNORECASE)),
+    ("MeevoPay", re.compile(r"\bmeevopay\b", re.IGNORECASE)),
+    ("Affirm", re.compile(r"\baffirm\b", re.IGNORECASE)),
+    ("Klarna", re.compile(r"\bklarna\b", re.IGNORECASE)),
+    ("Afterpay", re.compile(r"\bafterpay\b|\bclearpay\b", re.IGNORECASE)),
+    ("Sezzle", re.compile(r"\bsezzle\b", re.IGNORECASE)),
+    ("Zip / Quadpay", re.compile(r"\bquadpay\b|\bzip\s*pay\b", re.IGNORECASE)),
+    ("Amazon Pay", re.compile(r"amazon\s*pay|\bamazonpay\b", re.IGNORECASE)),
+    ("Apple Pay", re.compile(r"apple\s*pay|\bapplepay\b", re.IGNORECASE)),
+    ("Google Pay", re.compile(r"google\s*pay|\bgpay\b|\bgooglepay\b", re.IGNORECASE)),
+    ("Venmo", re.compile(r"\bvenmo\b", re.IGNORECASE)),
+    ("Cash App Pay", re.compile(r"cash\s*app", re.IGNORECASE)),
+    ("Paddle", re.compile(r"\bpaddle\b", re.IGNORECASE)),
+    ("Lemon Squeezy", re.compile(r"lemon\s*squeezy|\blemonsqueezy\b", re.IGNORECASE)),
+    ("Recurly", re.compile(r"\brecurly\b", re.IGNORECASE)),
+    ("Chargebee", re.compile(r"\bchargebee\b", re.IGNORECASE)),
+    ("Zuora", re.compile(r"\bzuora\b", re.IGNORECASE)),
+    ("FastSpring", re.compile(r"\bfastspring\b", re.IGNORECASE)),
+    ("2Checkout / Verifone", re.compile(r"\b2checkout\b|\bverifone\b", re.IGNORECASE)),
+    ("Mollie", re.compile(r"\bmollie\b", re.IGNORECASE)),
+    ("PayU", re.compile(r"\bpayu\b", re.IGNORECASE)),
+    ("MercadoPago", re.compile(r"mercado\s*pago|\bmercadopago\b", re.IGNORECASE)),
+    ("GoCardless", re.compile(r"\bgocardless\b", re.IGNORECASE)),
+    ("Flywire", re.compile(r"\bflywire\b", re.IGNORECASE)),
+    ("CharityEngine", re.compile(r"\bcharityengine\b", re.IGNORECASE)),
+    ("Blackbaud", re.compile(r"\bblackbaud\b", re.IGNORECASE)),
+    ("Donorbox", re.compile(r"\bdonorbox\b", re.IGNORECASE)),
+    ("Givebutter", re.compile(r"\bgivebutter\b", re.IGNORECASE)),
+    ("Razorpay", re.compile(r"\brazorpay\b", re.IGNORECASE)),
+    ("VNPay", re.compile(r"\bvnpay\b|\bvnp_txnref\b|\bvnp_tmncode\b", re.IGNORECASE)),
+    ("MoMo", re.compile(r"\bmomo\b|ví\s*momo", re.IGNORECASE)),
+    ("ZaloPay", re.compile(r"\bzalopay\b", re.IGNORECASE)),
+    ("OnePay", re.compile(r"\bonepay\b", re.IGNORECASE)),
+    ("PayOS", re.compile(r"\bpayos\b", re.IGNORECASE)),
+    ("SePay", re.compile(r"\bsepay\b", re.IGNORECASE)),
+    ("AlePay", re.compile(r"\balepay\b", re.IGNORECASE)),
+    ("BaoKim", re.compile(r"\bbaokim\b|bảo\s*kim", re.IGNORECASE)),
+    ("NganLuong", re.compile(r"\bnganluong\b|ngân\s*lượng", re.IGNORECASE)),
+    ("9Pay", re.compile(r"\b9pay\b", re.IGNORECASE)),
+    ("Fundiin", re.compile(r"\bfundiin\b", re.IGNORECASE)),
+    ("ShopeePay", re.compile(r"\bshopeepay\b", re.IGNORECASE)),
+    ("Kredivo", re.compile(r"\bkredivo\b", re.IGNORECASE)),
+    ("Xendit", re.compile(r"\bxendit\b", re.IGNORECASE)),
+    ("Midtrans", re.compile(r"\bmidtrans\b", re.IGNORECASE)),
+    ("Omise / Opn", re.compile(r"\bomise\b", re.IGNORECASE)),
+    ("2C2P", re.compile(r"\b2c2p\b", re.IGNORECASE)),
+    ("Payoo", re.compile(r"\bpayoo\b", re.IGNORECASE)),
+    ("VTC Pay", re.compile(r"\bvtcpay\b|vtc\s*pay", re.IGNORECASE)),
+    ("AppotaPay", re.compile(r"\bappotapay\b", re.IGNORECASE)),
+    ("NextPay / mPOS", re.compile(r"\bnextpay\b|\bmpos\.vn\b", re.IGNORECASE)),
+)
+
+
 def _classify_unknown_domain(domain: str, sample_urls: list[str], resource_types: set[str]) -> str:
     hay = (domain + " " + " ".join(sample_urls)).lower()
-    if any(k in hay for k in ("captcha", "challenge", "turnstile", "datadome", "perimeterx", "bot", "arkose", "geetest", "fingerprint", "kpsdk")):
+    if (
+        any(k in hay for k in ("captcha", "challenge", "turnstile", "datadome", "perimeterx", "arkose", "geetest", "fingerprint", "kpsdk"))
+        or re.search(r"\b(?:bot|antibot|botmanager)\b", hay)
+    ):
         return "Likely Anti-bot / CAPTCHA"
-    if any(k in hay for k in ("pay", "checkout", "billing", "stripe", "adyen", "klarna", "momo", "vnpay", "zalopay", "onepay", "card", "wallet")):
+    if any(k in hay for k in (
+        "pay", "checkout", "billing", "stripe", "adyen", "klarna", "momo", "vnpay", "zalopay",
+        "onepay", "cardconnect", "cardpointe", "worldpay", "vantiv", "fiserv", "firstdata",
+        "cybersource", "authorize", "braintree", "square", "clover", "elavon", "converge",
+        "nmi", "nuvei", "paysafe", "affirm", "afterpay", "sezzle", "mollie", "xendit",
+        "midtrans", "omise", "2c2p", "razorpay", "paypal", "charityengine", "blackbaud",
+        "donorbox", "givebutter", "recurly", "chargebee", "paddle", "fastspring",
+        "meevopay", "gocardless", "flywire", "wallet",
+    )):
         return "Likely Payment"
     if any(k in hay for k in ("auth", "login", "oauth", "oidc", "sso", "identity", "cognito", "clerk", "okta", "keycloak")):
         return "Likely Auth / Identity"

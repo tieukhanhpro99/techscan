@@ -451,6 +451,46 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
             <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4">
               <h3 className="mb-2 text-sm font-semibold text-cyan-200">Platform Insights</h3>
               <div className="grid gap-3 text-xs md:grid-cols-2">
+                {(() => {
+                  const ps = report.platform_insights?.payment_summary as {
+                    active_providers?: string[]
+                    bundled_or_badge_only?: string[]
+                    payment_forms_count?: number
+                  } | undefined
+                  if (!ps || (!ps.active_providers?.length && !ps.bundled_or_badge_only?.length)) return null
+                  return (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 md:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-semibold text-slate-200">Payment Gateways Breakdown</div>
+                        {typeof ps.payment_forms_count === 'number' && ps.payment_forms_count > 0 && (
+                          <span className="font-mono text-[10px] text-slate-400">
+                            {ps.payment_forms_count} form(s) inspected
+                          </span>
+                        )}
+                      </div>
+                      {ps.active_providers && ps.active_providers.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] uppercase tracking-wide text-emerald-400">Active / Configured:</span>
+                          {ps.active_providers.map((p) => (
+                            <span key={p} className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                              {p}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {ps.bundled_or_badge_only && ps.bundled_or_badge_only.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] uppercase tracking-wide text-amber-400">Bundled / Badge-only (not yet triggered):</span>
+                          {ps.bundled_or_badge_only.map((p) => (
+                            <span key={p} className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200">
+                              {p}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
                 {Boolean(report.platform_insights.apple_pay_verified_domain) && (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-emerald-300">
                     Apple Pay domain association file detected (<code>/.well-known/apple-developer-merchantid-domain-association</code>)

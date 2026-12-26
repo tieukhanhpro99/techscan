@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,12 @@ JS_GLOBALS_PROBE = """
     'Square.payments', 'Klarna', 'Afterpay', 'Accept.dispatchData', 'Frames',
     'Paddle', 'LemonSqueezy', 'createLemonSqueezy', 'ApplePaySession',
     'google.payments.api', 'Razorpay', 'PayOSCheckout',
+    'CollectJS', 'Vantiv', 'eProtect', 'Worldpay', 'CyberSource', 'CardConnect',
+    'Clover', 'Heartland', 'GlobalPayments', 'ConvergeEmbeddedPayment', 'Nuvei',
+    'SafeCharge', 'Paysafe', 'recurly', 'Chargebee', 'fastspring', 'TwoCoInlineCart',
+    'Mollie', 'MercadoPago', 'Xendit', 'snap.pay', 'Omise', 'OmiseCard', 'affirm',
+    'Sezzle', 'quadpay', 'amazon.Pay', 'GoCardless', 'FlywirePayment', 'Donorbox',
+    'Blackbaud', 'StaxJs', 'FattJs',
     'turnstile', 'grecaptcha.render', 'grecaptcha.execute', 'grecaptcha.enterprise',
     'hcaptcha', 'initGeetest', 'initGeetest4', 'ArkoseEnforcement',
     'friendlyChallenge', 'altcha', 'ddjskey', 'DataDome', '_pxAppId', 'KPSDK',
@@ -212,6 +220,109 @@ DOM_EXTRACT_SCRIPT = """
     }
   } catch (_) {}
 
+  // Safe, non-PII payment form / link / badge extraction for direct pay & donation pages.
+  const paymentForms = { forms: [], payLinks: [], badges: [] };
+  const payFieldHint = /pay|method|gateway|provider|processor|type|channel|card|wallet/i;
+  const payLinkHint = /(\\/pay|\\/checkout|\\/donate|stripe|paypal|square|clover|authorize|vnpay|momo|zalopay|onepay|converge|cardconnect|worldpay|donorbox|givebutter|charityengine|quickbooks|fastspring|paddle|lemonsqueezy|gocardless|flywire|mollie|xendit|midtrans)/i;
+  const payBadgeHint = /(stripe|paypal|braintree|adyen|square|clover|authorize|cardconnect|cardpointe|worldpay|vantiv|fiserv|firstdata|cybersource|elavon|converge|heartland|globalpayments|nmi|stax|nuvei|paysafe|affirm|klarna|afterpay|sezzle|zip|quadpay|amazon\\s*pay|apple\\s*pay|google\\s*pay|venmo|cash\\s*app|razorpay|vnpay|momo|zalopay|onepay|payos|sepay|alepay|baokim|nganluong|9pay|fundiin|shopeepay|kredivo|payoo|vtcpay|xendit|midtrans|omise|2c2p|mollie|mercadopago|payu|gocardless|flywire|charityengine|donorbox|givebutter|blackbaud|quickbooks|visa|mastercard|amex|discover)/i;
+
+  function findLabelText(el) {
+    try {
+      if (el.id) {
+        const escaped = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(el.id) : el.id;
+        const lbl = document.querySelector(`label[for="${escaped}"]`);
+        if (lbl && lbl.textContent) return lbl.textContent.trim().slice(0, 80);
+      }
+      const parentLbl = el.closest('label');
+      if (parentLbl && parentLbl.textContent) return parentLbl.textContent.trim().slice(0, 80);
+    } catch (_) {}
+    return '';
+  }
+
+  document.querySelectorAll('form').forEach((f) => {
+    if (paymentForms.forms.length >= 15) return;
+    const fields = [];
+    f.querySelectorAll('input, select').forEach((el) => {
+      if (fields.length >= 30) return;
+      const tag = el.tagName.toLowerCase();
+      const type = (el.getAttribute('type') || '').toLowerCase();
+      const name = (el.getAttribute('name') || '').slice(0, 80);
+      const id = (el.getAttribute('id') || '').slice(0, 80);
+      const label = findLabelText(el);
+      if (tag === 'select') {
+        const isPaySel = payFieldHint.test(name + ' ' + id + ' ' + label);
+        const options = [];
+        if (isPaySel) {
+          Array.from(el.options || []).slice(0, 20).forEach((opt) => {
+            options.push({
+              value: String(opt.value || '').slice(0, 60),
+              label: String(opt.text || '').trim().slice(0, 60),
+            });
+          });
+        }
+        fields.push({ tag: 'select', type: 'select', name, id, value: '', label, options });
+      } else {
+        // NEVER read secret/token/text/email/tel/password/hidden values!
+        // Only keep value for radio/checkbox when name/id/label suggests a payment selector.
+        let safeVal = '';
+        if ((type === 'radio' || type === 'checkbox') && payFieldHint.test(name + ' ' + id + ' ' + label)) {
+          safeVal = String(el.getAttribute('value') || '').slice(0, 60);
+        }
+        fields.push({ tag: 'input', type, name, id, value: safeVal, label });
+      }
+    });
+    paymentForms.forms.push({
+      action: String(f.action || f.getAttribute('action') || '').slice(0, 240),
+      id: String(f.id || '').slice(0, 80),
+      class: String(typeof f.className === 'string' ? f.className : '').slice(0, 120),
+      method: String(f.method || f.getAttribute('method') || 'get').toLowerCase(),
+      fields,
+    });
+  });
+
+  const seenPayLinks = new Set();
+  document.querySelectorAll('a[href]').forEach((a) => {
+    if (paymentForms.payLinks.length >= 30) return;
+    const href = String(a.href || '');
+    if (!href || !/^https?:\\/\\//i.test(href) || seenPayLinks.has(href)) return;
+    if (payLinkHint.test(href)) {
+      seenPayLinks.add(href);
+      paymentForms.payLinks.push(href.slice(0, 240));
+    }
+  });
+
+  const seenBadges = new Set();
+  document.querySelectorAll('form, footer, [class*="pay" i], [class*="checkout" i], [class*="cart" i], [class*="donate" i], [class*="footer" i]').forEach((scope) => {
+    if (paymentForms.badges.length >= 30) return;
+    scope.querySelectorAll('img').forEach((img) => {
+      if (paymentForms.badges.length >= 30) return;
+      const alt = String(img.getAttribute('alt') || '').trim().slice(0, 80);
+      const rawSrc = String(img.getAttribute('src') || '');
+      const srcTail = rawSrc.split('/').pop()?.split('?')[0]?.slice(0, 80) || '';
+      if (payBadgeHint.test(alt + ' ' + srcTail)) {
+        const key = `${alt.toLowerCase()}|${srcTail.toLowerCase()}`;
+        if (!seenBadges.has(key)) {
+          seenBadges.add(key);
+          paymentForms.badges.push({ alt, src: srcTail, aria_label: '' });
+        }
+      }
+    });
+    scope.querySelectorAll('svg').forEach((svg) => {
+      if (paymentForms.badges.length >= 30) return;
+      const aria = String(svg.getAttribute('aria-label') || '').trim().slice(0, 80);
+      const titleEl = svg.querySelector('title');
+      const titleTxt = titleEl && titleEl.textContent ? titleEl.textContent.trim().slice(0, 80) : '';
+      const combined = aria || titleTxt;
+      if (combined && payBadgeHint.test(combined)) {
+        const key = `svg|${combined.toLowerCase()}`;
+        if (!seenBadges.has(key)) {
+          seenBadges.add(key);
+          paymentForms.badges.push({ alt: '', src: '', aria_label: combined });
+        }
+      }
+    });
+  });
+
   return {
     title: (document.title || '').slice(0, 300),
     meta,
@@ -222,6 +333,7 @@ DOM_EXTRACT_SCRIPT = """
     links,
     domElements,
     platformMeta,
+    paymentForms,
     html: (document.documentElement ? document.documentElement.outerHTML : '').slice(0, 350000),
   };
 }
@@ -440,6 +552,13 @@ def is_hard_block_page(status_code: int | None, challenges: list[str], html: str
     return False
 
 
+def should_abort_for_budget(resource_type: str, request_count: int, max_requests: int) -> bool:
+    """Never abort document or sub_frame navigations due to the subresource request cap."""
+    if resource_type in {"document", "sub_frame"}:
+        return False
+    return request_count >= max_requests
+
+
 class BrowserSession:
     """Managed Playwright Chromium headless session with SSRF route guard & clean teardown."""
 
@@ -466,6 +585,9 @@ class BrowserSession:
         self._camoufox_cm = None
         self.browser = None
         self.context = None
+
+    def reserve_budget(self, extra: int = 250) -> None:
+        self.max_requests = max(self.max_requests, self.request_count + max(0, extra))
 
     async def __aenter__(self) -> "BrowserSession":
         # Prefer Camoufox when stealth is requested and it is usable here;
@@ -547,7 +669,7 @@ class BrowserSession:
                 if not any(tok in low_rurl for tok in ("favicon", "facebook.com/tr", "google-analytics.com", "analytics.google.com")):
                     await route.abort()
                     return
-            if self.request_count >= self.max_requests:
+            if should_abort_for_budget(rtype, self.request_count, self.max_requests):
                 await route.abort()
                 return
             if rurl.startswith(("data:", "blob:", "about:")):
@@ -649,48 +771,265 @@ def attach_network_listeners(page, store: list[dict[str, Any]], max_entries: int
     page.on("requestfailed", on_failed)
 
 
+_PAYMENT_CONFIG_URL_RE = re.compile(
+    r"/(cart|checkout|payment|order|config|bootstrap|settings|location|merchant|tenant|store|shop|billing|egift|donate|init|session|public|graphql|gateway|method|provider|businessinfo)",
+    re.IGNORECASE,
+)
+
+_PAYMENT_CONFIG_SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Stripe", re.compile(r"(stripepublishablekey|stripe_pk|pk_live_|pk_test_|js\.stripe\.com)", re.IGNORECASE)),
+    ("PayPal", re.compile(r"(paypalclientid|paypal_client_id|paypalmerchantid|paypal\.com)", re.IGNORECASE)),
+    ("Braintree", re.compile(r"(braintreetoken|braintreemerchant|braintreegateway)", re.IGNORECASE)),
+    ("Adyen", re.compile(r"(adyenclientkey|adyenoriginkey|adyenmerchant|adyen\.com|adyenpayments)", re.IGNORECASE)),
+    ("Square", re.compile(r"(squareapplicationid|sq0idp-|squareup\.com|squarecdn)", re.IGNORECASE)),
+    ("CardConnect / CardPointe", re.compile(r"(cardconnect|cardpointe|hostedpagecardconnect)", re.IGNORECASE)),
+    ("Worldpay / Vantiv", re.compile(r"(vantiv|worldpay|eprotect\.vantiv)", re.IGNORECASE)),
+    ("Authorize.net", re.compile(r"(authorizenet|accept\.js|authorize\.net)", re.IGNORECASE)),
+    ("CyberSource", re.compile(r"(cybersource|microform)", re.IGNORECASE)),
+    ("Clover", re.compile(r"(clover\.com|cloverpublickey)", re.IGNORECASE)),
+    ("Fiserv / First Data", re.compile(r"(firstdata|fiserv|payeezy)", re.IGNORECASE)),
+    ("Elavon / Converge", re.compile(r"(convergepay|elavon)", re.IGNORECASE)),
+    ("Global Payments / Heartland", re.compile(r"(globalpayments|heartlandportico)", re.IGNORECASE)),
+    ("NMI", re.compile(r"(networkmerchants|collectjs|nmigateway)", re.IGNORECASE)),
+    ("Stax / Fattmerchant", re.compile(r"(staxpayments|fattmerchant|staxjs)", re.IGNORECASE)),
+    ("MeevoPay", re.compile(r"(meevopay|meevo_pay)", re.IGNORECASE)),
+    ("Affirm", re.compile(r"(affirmpublickey|affirm\.com)", re.IGNORECASE)),
+    ("Klarna", re.compile(r"(klarna\.com|klarnaclienttoken)", re.IGNORECASE)),
+    ("Afterpay", re.compile(r"(afterpay\.com|clearpay)", re.IGNORECASE)),
+    ("Sezzle", re.compile(r"(sezzle\.com|sezzlepublickey)", re.IGNORECASE)),
+    ("Razorpay", re.compile(r"(razorpaykey|rzp_live_|rzp_test_)", re.IGNORECASE)),
+    ("VNPay", re.compile(r"(vnp_tmncode|vnpayment\.vn|\bvnpay\b)", re.IGNORECASE)),
+    ("MoMo", re.compile(r"(payment\.momo\.vn|momopartnercode)", re.IGNORECASE)),
+    ("ZaloPay", re.compile(r"(zalopay\.vn|zalopayappid)", re.IGNORECASE)),
+    ("OnePay", re.compile(r"(onepay\.vn|vpc_merchant)", re.IGNORECASE)),
+    ("PayOS", re.compile(r"(payos\.vn|payosclientid)", re.IGNORECASE)),
+    ("Xendit", re.compile(r"(xendit\.co|xnd_public_)", re.IGNORECASE)),
+    ("Midtrans", re.compile(r"(midtrans\.com|mid-client-)", re.IGNORECASE)),
+    ("Omise / Opn", re.compile(r"(omise\.co|pkey_live_|pkey_test_)", re.IGNORECASE)),
+    ("Mollie", re.compile(r"(mollie\.com|\bpfl_)", re.IGNORECASE)),
+    ("Recurly", re.compile(r"(recurlypublickey|recurly\.com)", re.IGNORECASE)),
+    ("Chargebee", re.compile(r"(chargebee\.com|chargebeesite)", re.IGNORECASE)),
+    ("CharityEngine", re.compile(r"(charityengine\.net)", re.IGNORECASE)),
+    ("Nuvei", re.compile(r"(safecharge|nuvei\.com)", re.IGNORECASE)),
+    ("Paysafe", re.compile(r"(paysafe\.com)", re.IGNORECASE)),
+)
+
+_PROCESSOR_KEY_RE = re.compile(
+    r"(paymentprocessor|gatewaytype|paymentgateway|paymentprovider|merchantprovider|processorname|gatewayname|cardprocessor)",
+    re.IGNORECASE,
+)
+
+_DISABLED_STRINGS = {"", "false", "0", "none", "disabled", "null", "off", "no"}
+
+
+def _is_enabled_value(val: Any) -> bool:
+    if val is None or val is False:
+        return False
+    if val is True:
+        return True
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        return val.strip().lower() not in _DISABLED_STRINGS
+    if isinstance(val, (list, dict)):
+        return len(val) > 0
+    return False
+
+
+def extract_payment_config_hits_from_json(url: str, data: Any) -> list[dict[str, str]]:
+    """Walk a JSON config response safely (no secrets/PII stored) to discover active payment providers."""
+    hits: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    nodes = 0
+    max_nodes = 400
+    max_depth = 5
+
+    def add_hit(provider: str, detail: str, is_url: bool = False) -> None:
+        key = (provider, detail.lower())
+        if key in seen:
+            return
+        seen.add(key)
+        hits.append(
+            {
+                "provider": provider,
+                "url": sanitize_text(url, 220),
+                "detail": sanitize_text(detail, 120),
+                "is_url": "true" if is_url else "false",
+            }
+        )
+
+    def walk(obj: Any, depth: int) -> None:
+        nonlocal nodes
+        if depth > max_depth or nodes >= max_nodes:
+            return
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                nodes += 1
+                if nodes > max_nodes:
+                    return
+                ks = str(k)
+                enabled = _is_enabled_value(v)
+                if not enabled:
+                    continue
+                if isinstance(v, (bool, int, float, str)):
+                    # Check processor/gateway enum keys like {"paymentProcessor": "CardConnect"}
+                    if isinstance(v, str) and _PROCESSOR_KEY_RE.search(ks):
+                        for provider, pat in _PAYMENT_CONFIG_SIGNATURES:
+                            if pat.search(v):
+                                add_hit(provider, f"config {ks}={sanitize_text(v, 40)}")
+                    # Match key name ONLY when value is truthy/enabled
+                    for provider, pat in _PAYMENT_CONFIG_SIGNATURES:
+                        if pat.search(ks):
+                            add_hit(provider, f"config key {ks} (enabled)")
+                        elif isinstance(v, str) and pat.search(v):
+                            is_u = v.strip().lower().startswith(("http://", "https://"))
+                            # Never store raw API keys / tokens / secrets!
+                            if is_u:
+                                host = (urlparse(v.strip()).hostname or "").lower()
+                                add_hit(provider, f"config {ks} -> {host}", is_url=True)
+                            else:
+                                add_hit(provider, f"config {ks} matched {provider}")
+                else:
+                    walk(v, depth + 1)
+        elif isinstance(obj, list):
+            for item in obj[:40]:
+                nodes += 1
+                if nodes > max_nodes:
+                    return
+                if isinstance(item, str):
+                    if item.strip().lower() not in _DISABLED_STRINGS:
+                        for provider, pat in _PAYMENT_CONFIG_SIGNATURES:
+                            if pat.search(item):
+                                add_hit(provider, f"config entry matched {provider}")
+                elif isinstance(item, (dict, list)):
+                    walk(item, depth + 1)
+
+    walk(data, 0)
+    return hits
+
+
+def attach_payment_config_sniffer(
+    page,
+    hits_store: list[dict[str, str]],
+    checkout_data: dict[str, Any] | None = None,
+) -> None:
+    """Passively inspect small JSON config/settings/checkout XHR responses for payment providers."""
+    seen_keys: set[tuple[str, str]] = set()
+
+    async def _handle(resp) -> None:
+        try:
+            if resp.status != 200:
+                return
+            rurl = resp.url or ""
+            if not _PAYMENT_CONFIG_URL_RE.search(rurl):
+                return
+            ct = (resp.headers.get("content-type") or "").lower()
+            if "json" not in ct:
+                return
+            raw_text = (await resp.text())[:65_536]
+            data = json.loads(raw_text)
+            if checkout_data is not None and isinstance(data, dict):
+                if data.get("currency"):
+                    checkout_data["currency"] = sanitize_text(str(data["currency"]), 12)
+                if isinstance(data.get("payment_methods"), list):
+                    checkout_data["payment_methods"] = [
+                        sanitize_text(str(m), 60) for m in data["payment_methods"][:20]
+                    ]
+                if isinstance(data.get("totals"), dict) and data["totals"].get("currency_code"):
+                    checkout_data["currency"] = sanitize_text(str(data["totals"]["currency_code"]), 12)
+            for hit in extract_payment_config_hits_from_json(rurl, data):
+                key = (hit["provider"], hit["detail"].lower())
+                if key not in seen_keys and len(hits_store) < 60:
+                    seen_keys.add(key)
+                    hits_store.append(hit)
+        except Exception:
+            pass
+
+    def _on_resp(resp) -> None:
+        try:
+            asyncio.get_running_loop().create_task(_handle(resp))
+        except RuntimeError:
+            pass
+
+    page.on("response", _on_resp)
+
+
+_APP_ASSET_CDN_SUFFIXES = (
+    "cdn.shopify.com",
+    "cloudfront.net",
+    "azureedge.net",
+    "akamaized.net",
+    "fastly.net",
+    "b-cdn.net",
+    "hstatic.net",
+    "dktcdn.net",
+    "storage.googleapis.com",
+    "s3.amazonaws.com",
+)
+_BLOCKED_BUNDLE_CDN_TOKENS = (
+    "klaviyo", "googletagmanager", "facebook", "tiktok", "hotjar",
+    "clarity", "sentry", "doubleclick", "yotpo", "google-analytics",
+)
+
+
 async def fetch_and_scan_js_bundles(
     script_srcs: list[str],
     root_url: str,
     proxy_url: str | None = None,
     dns_cache: dict[str, list[str]] | None = None,
-    max_bundles: int = 4,
-    max_bytes: int = 350_000,
+    max_bundles: int = 6,
+    max_bytes: int = 700_000,
 ) -> list[dict[str, str]]:
-    """Fetch a few main app JS bundles (same-origin / chunk assets, SSRF-guarded)
-    so modern SPA libraries hidden inside bundled code can be fingerprinted."""
+    """Fetch top app/checkout JS bundles (same-origin + app asset CDNs, SSRF-guarded)
+    so modern SPA libraries & payment integrations hidden inside bundles can be fingerprinted."""
     import httpx
     from app.scanner.tier1_network import extract_apex_domain
 
     root_host = (urlparse(root_url).hostname or "").lower()
     root_apex = extract_apex_domain(root_host) if root_host else ""
-    candidates: list[str] = []
+    scored_candidates: list[tuple[int, str]] = []
     seen: set[str] = set()
+
     for src in script_srcs:
         if not src or src in seen or not src.startswith(("http://", "https://")):
             continue
         p = urlparse(src)
         h = (p.hostname or "").lower()
-        if not h or extract_apex_domain(h) != root_apex:
-            continue
         path_low = p.path.lower()
-        if not path_low.endswith((".js", ".mjs")):
+        if not h or not path_low.endswith((".js", ".mjs")):
             continue
-        # Prioritize app/main/index/vendor chunks
-        if any(k in path_low for k in ("/_next/static/chunks/", "/_nuxt/", "/assets/", "/static/js/", "main", "app", "index", "bundle", "vendor")):
-            seen.add(src)
-            candidates.append(src)
-        elif len(candidates) < max_bundles:
-            seen.add(src)
-            candidates.append(src)
-        if len(candidates) >= max_bundles:
-            break
+        same_apex = extract_apex_domain(h) == root_apex
+        is_app_cdn = any(h == suf or h.endswith("." + suf) for suf in _APP_ASSET_CDN_SUFFIXES)
+        if not same_apex:
+            if not is_app_cdn:
+                continue
+            if any(tok in src.lower() for tok in _BLOCKED_BUNDLE_CDN_TOKENS):
+                continue
+            if not any(k in path_low for k in ("main", "app", "bundle", "checkout", "payment", "cart", "chunk", "/_next/static/", "/_nuxt/")):
+                continue
 
+        # Lower score = higher priority
+        score = 50
+        if any(k in path_low for k in ("checkout", "payment", "pay", "cart")):
+            score = 5
+        elif any(k in path_low for k in ("main", "app.", "app-", "index", "bundle")):
+            score = 10
+        elif any(k in path_low for k in ("/_next/static/chunks/", "/_nuxt/", "/assets/", "/static/js/")):
+            score = 20
+        elif any(k in path_low for k in ("polyfills", "vendor", "runtime", "inline")):
+            score = 40
+        elif not same_apex:
+            score = 45
+        seen.add(src)
+        scored_candidates.append((score, src))
+
+    scored_candidates.sort(key=lambda kv: kv[0])
+    candidates = [u for _, u in scored_candidates[:max_bundles]]
     if not candidates:
         return []
 
     bundles: list[dict[str, str]] = []
-    client_kwargs: dict[str, Any] = {"follow_redirects": False, "timeout": 5.0}
+    client_kwargs: dict[str, Any] = {"follow_redirects": False, "timeout": 6.0}
     if proxy_url:
         client_kwargs["proxy"] = proxy_url
     async with httpx.AsyncClient(**client_kwargs) as client:
@@ -721,6 +1060,7 @@ async def extract_page_snapshot(
     tier: int = 3,
     js_probe_paths: list[str] | None = None,
     dom_prop_rules: list[dict[str, Any]] | None = None,
+    payment_config_hits: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     from app.scanner.tier1_network import extract_apex_domain
 
@@ -813,6 +1153,8 @@ async def extract_page_snapshot(
         "dom_elements": dom_data.get("domElements") or [],
         "dom_properties": dom_properties,
         "platform_meta": dom_data.get("platformMeta") or {},
+        "payment_forms": dom_data.get("paymentForms") or {"forms": [], "payLinks": [], "badges": []},
+        "payment_config_hits": list(payment_config_hits or []),
         "html": dom_data.get("html") or "",
         "js_globals": js_globals or {},
         "network_requests": list(network_log),
@@ -834,7 +1176,9 @@ async def scan_page_with_browser(
     started = time.perf_counter()
     page = await session.context.new_page()
     network_log: list[dict[str, Any]] = []
+    payment_config_hits: list[dict[str, str]] = []
     attach_network_listeners(page, network_log)
+    attach_payment_config_sniffer(page, payment_config_hits)
     shot: dict[str, str] | None = None
     error_msg: str | None = None
 
@@ -861,6 +1205,7 @@ async def scan_page_with_browser(
             tier=tier,
             js_probe_paths=js_probe_paths,
             dom_prop_rules=dom_prop_rules,
+            payment_config_hits=payment_config_hits,
         )
         snapshot["label"] = label
         snapshot["duration_ms"] = int((time.perf_counter() - started) * 1000)
