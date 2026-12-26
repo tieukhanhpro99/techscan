@@ -73,6 +73,7 @@ class EvidenceItem(BaseModel):
     page_url: str
     direct: bool = True
     confidence: int = 100
+    seen_on_pages: int = 1
 
 
 class TechMatch(BaseModel):
@@ -88,10 +89,21 @@ class TechMatch(BaseModel):
 
 class UnmatchedDomain(BaseModel):
     domain: str
+    subdomains: list[str] = Field(default_factory=list)
     resource_types: list[str] = Field(default_factory=list)
     request_count: int = 0
     sample_urls: list[str] = Field(default_factory=list)
     pages_seen: list[str] = Field(default_factory=list)
+    probable_category: str = "Unknown"
+
+
+class CustomRuleCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    category: str = Field(..., min_length=1, max_length=80)
+    domain_pattern: str = Field(..., min_length=1, max_length=200)
+    signal_types: list[Literal["network", "scriptSrc", "iframe"]] = Field(
+        default_factory=lambda: ["network", "scriptSrc", "iframe"]
+    )
 
 
 class UnmatchedSignals(BaseModel):
@@ -263,6 +275,8 @@ class ScanReport(BaseModel):
     bypass_note: str | None = None
     tier_errors: dict[str, str] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    platform_insights: dict[str, Any] = Field(default_factory=dict)
+    csp_domains: list[dict[str, str]] = Field(default_factory=list)
     raw: dict[str, Any] | None = None
 
 

@@ -32,6 +32,7 @@ export interface EvidenceItem {
   page_url: string
   direct: boolean
   confidence: number
+  seen_on_pages?: number
 }
 
 export interface TechMatch {
@@ -47,10 +48,12 @@ export interface TechMatch {
 
 export interface UnmatchedDomain {
   domain: string
+  subdomains?: string[]
   resource_types: string[]
   request_count: number
   sample_urls: string[]
   pages_seen: string[]
+  probable_category?: string
 }
 
 export interface UnmatchedSignals {
@@ -186,6 +189,8 @@ export interface ScanReport {
   bypass_note?: string | null
   tier_errors: Record<string, string>
   warnings: string[]
+  platform_insights?: Record<string, unknown>
+  csp_domains?: { directive: string; domain: string; url: string }[]
   raw?: Record<string, unknown> | null
 }
 

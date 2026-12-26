@@ -111,6 +111,33 @@ def test_rules_endpoint_and_local_sync(client: TestClient, tmp_path: Path):
     assert bad_sync.status_code == 400
 
 
+def test_add_custom_rule_endpoint(tmp_path: Path):
+    import shutil
+    rules_copy = tmp_path / "rules"
+    shutil.copytree(Path("data/rules"), rules_copy)
+    cfg = Settings(
+        app_access_token="secret-key",
+        database_url=f"sqlite:///{tmp_path}/test.db",
+        rules_dir=rules_copy,
+        screenshot_dir=tmp_path / "screenshots",
+        serve_frontend=False,
+    )
+    with TestClient(create_app(settings=cfg)) as c:
+        c.headers["X-API-Key"] = "secret-key"
+        resp = c.post(
+            "/api/v1/rules/custom",
+            json={
+                "name": "MysteryPayVN",
+                "category": "Payment Providers",
+                "domain_pattern": "pay.mysterypay.vn",
+            },
+        )
+        assert resp.status_code == 201
+        assert resp.json()["saved"] is True
+        rules = c.get("/api/v1/rules?search=MysteryPayVN").json()["rules"]
+        assert any(r["name"] == "MysteryPayVN" for r in rules)
+
+
 def test_full_scan_lifecycle_compare_export_delete(client: TestClient, tmp_path: Path):
     async def fake_validate(url, resolver=None, cache=None):
         return url, ["104.16.132.229"]

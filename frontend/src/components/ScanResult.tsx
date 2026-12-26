@@ -109,6 +109,11 @@ function TechCard({ tech }: { tech: TechMatch }) {
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
                     {ev.confidence}%
                   </span>
+                  {ev.seen_on_pages && ev.seen_on_pages > 1 && (
+                    <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
+                      ×{ev.seen_on_pages} pages
+                    </span>
+                  )}
                 </div>
                 <div className="mt-1 break-all font-mono text-slate-400">{ev.value_snippet}</div>
                 {ev.pattern && (
@@ -143,6 +148,11 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState<{ url: string; label: string } | null>(null)
+  const [promoteDomain, setPromoteDomain] = useState<string | null>(null)
+  const [ruleName, setRuleName] = useState('')
+  const [ruleCategory, setRuleCategory] = useState('Analytics & Chat')
+  const [ruleSaving, setRuleSaving] = useState(false)
+  const [ruleMsg, setRuleMsg] = useState<string | null>(null)
 
   // Always call hooks unconditionally before any early return.
   const filteredNetwork = useMemo(() => {
@@ -436,6 +446,90 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
       {/* Tab Content */}
       {tab === 'tech' && (
         <div className="space-y-4">
+          {/* Platform Insights (WordPress plugins/themes, Shopify apps, Next.js router, OIDC, Apple Pay) */}
+          {report.platform_insights && Object.keys(report.platform_insights).length > 0 && (
+            <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+              <h3 className="mb-2 text-sm font-semibold text-cyan-200">Platform Insights</h3>
+              <div className="grid gap-3 text-xs md:grid-cols-2">
+                {Boolean(report.platform_insights.apple_pay_verified_domain) && (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-emerald-300">
+                    Apple Pay domain association file detected (<code>/.well-known/apple-developer-merchantid-domain-association</code>)
+                  </div>
+                )}
+                {(() => {
+                  const wp = report.platform_insights?.wordpress as { themes?: string[]; plugins?: { slug: string; version?: string | null }[]; rest_namespaces?: string[] } | undefined
+                  if (!wp) return null
+                  return (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+                      <div className="font-semibold text-slate-200">WordPress Deep Fingerprint</div>
+                      {wp.themes && wp.themes.length > 0 && (
+                        <div className="mt-1 text-slate-400">Themes: <span className="font-mono text-cyan-300">{wp.themes.join(', ')}</span></div>
+                      )}
+                      {wp.plugins && wp.plugins.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {wp.plugins.slice(0, 20).map((pl) => (
+                            <span key={pl.slug} className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                              {pl.slug}{pl.version ? ` v${pl.version}` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {wp.rest_namespaces && wp.rest_namespaces.length > 0 && (
+                        <div className="mt-1 break-all font-mono text-[10px] text-slate-500">
+                          REST: {wp.rest_namespaces.slice(0, 10).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
+                {(() => {
+                  const sh = report.platform_insights?.shopify as { shop?: string; theme_name?: string; currency?: string; apps?: string[] } | undefined
+                  if (!sh) return null
+                  return (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+                      <div className="font-semibold text-slate-200">Shopify Deep Fingerprint</div>
+                      <div className="mt-1 font-mono text-[11px] text-slate-400">
+                        {sh.theme_name ? `Theme: ${sh.theme_name}` : ''}
+                        {sh.currency ? ` • Currency: ${sh.currency}` : ''}
+                      </div>
+                      {sh.apps && sh.apps.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {sh.apps.map((app) => (
+                            <span key={app} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300">{app}</span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
+                {(() => {
+                  const nx = report.platform_insights?.nextjs as { router_type?: string; build_id?: string; locales?: string[] } | undefined
+                  if (!nx) return null
+                  return (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+                      <div className="font-semibold text-slate-200">Next.js Fingerprint</div>
+                      <div className="mt-1 font-mono text-[11px] text-slate-300">
+                        Router: <span className="text-cyan-300">{nx.router_type || 'Unknown'}</span>
+                        {nx.build_id ? ` • Build: ${nx.build_id}` : ''}
+                      </div>
+                    </div>
+                  )
+                })()}
+                {(() => {
+                  const oidc = report.platform_insights?.oidc_auth as { provider?: string; issuer?: string } | undefined
+                  if (!oidc) return null
+                  return (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+                      <div className="font-semibold text-slate-200">OIDC / Auth Provider</div>
+                      <div className="mt-1 font-mono text-[11px] text-cyan-300">{oidc.provider}</div>
+                      <div className="break-all font-mono text-[10px] text-slate-400">{oidc.issuer}</div>
+                    </div>
+                  )
+                })()}
+              </div>
+            </div>
+          )}
+
           {/* TLS & Security Headers summary card (details in Network tab) */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -505,6 +599,11 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
 
       {tab === 'unknown' && (
         <div className="space-y-4">
+          {ruleMsg && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+              {ruleMsg}
+            </div>
+          )}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
             <h3 className="mb-3 text-sm font-semibold text-white">
               Unmatched Third-Party Domains ({report.unmatched_signals.unmatched_third_party_domains.length})
@@ -516,16 +615,30 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
                     <tr>
-                      <th className="py-2 pr-4">Domain</th>
+                      <th className="py-2 pr-4">Apex Domain</th>
+                      <th className="py-2 pr-4">Likely Role</th>
                       <th className="py-2 pr-4">Resource Types</th>
                       <th className="py-2 pr-4">Calls</th>
-                      <th className="py-2">Sample URL</th>
+                      <th className="py-2 pr-4">Sample URL</th>
+                      <th className="py-2 text-right">Rule</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
                     {report.unmatched_signals.unmatched_third_party_domains.map((d) => (
                       <tr key={d.domain} className="hover:bg-slate-800/30">
-                        <td className="py-2 pr-4 font-mono font-medium text-cyan-300">{d.domain}</td>
+                        <td className="py-2 pr-4 font-mono">
+                          <div className="font-medium text-cyan-300">{d.domain}</div>
+                          {d.subdomains && d.subdomains.length > 1 && (
+                            <div className="max-w-[200px] truncate text-[10px] text-slate-500">
+                              {d.subdomains.join(', ')}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 pr-4">
+                          <span className="rounded bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
+                            {d.probable_category || 'Unknown'}
+                          </span>
+                        </td>
                         <td className="py-2 pr-4">
                           <div className="flex flex-wrap gap-1">
                             {d.resource_types.map((rt) => (
@@ -536,8 +649,8 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
                           </div>
                         </td>
                         <td className="py-2 pr-4 font-mono text-slate-300">{d.request_count}</td>
-                        <td className="max-w-md py-2 font-mono text-[11px] text-slate-400">
-                          {(d.sample_urls || []).map((u) => {
+                        <td className="max-w-xs py-2 pr-4 font-mono text-[11px] text-slate-400">
+                          {(d.sample_urls || []).slice(0, 2).map((u) => {
                             const safe = safeExternalUrl(u)
                             return safe ? (
                               <a key={u} href={safe} target="_blank" rel="noreferrer noopener" className="block truncate text-cyan-400 hover:underline">
@@ -547,11 +660,25 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
                               <span key={u} className="block truncate">{u}</span>
                             )
                           })}
-                          {(d.pages_seen || []).length > 0 && (
-                            <span className="mt-0.5 block text-[10px] text-slate-500">
-                              seen on: {d.pages_seen.join(', ')}
-                            </span>
-                          )}
+                        </td>
+                        <td className="py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPromoteDomain(d.domain)
+                              setRuleName(d.domain.split('.')[0])
+                              setRuleMsg(null)
+                              const prob = (d.probable_category || '').toLowerCase()
+                              if (prob.includes('payment')) setRuleCategory('Payment Providers')
+                              else if (prob.includes('anti-bot') || prob.includes('captcha')) setRuleCategory('Anti-bot & CAPTCHA')
+                              else if (prob.includes('cdn')) setRuleCategory('CDN / WAF')
+                              else if (prob.includes('auth')) setRuleCategory('DNS / Hosting / Email')
+                              else setRuleCategory('Analytics & Chat')
+                            }}
+                            className="whitespace-nowrap rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-300 hover:bg-cyan-500/20"
+                          >
+                            + Add Rule
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -1111,6 +1238,76 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
             <pre className="max-h-[34rem] overflow-auto rounded-xl bg-slate-950 p-3 font-mono text-[11px] text-slate-300">
               {JSON.stringify(report, null, 2)}
             </pre>
+          </div>
+        </div>
+      )}
+
+      {promoteDomain && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl">
+            <h3 className="text-sm font-semibold text-white">Promote Domain to Custom Rules</h3>
+            <p className="mt-1 font-mono text-xs text-cyan-300">{promoteDomain}</p>
+            <div className="mt-3 space-y-2.5 text-xs">
+              <div>
+                <label className="mb-1 block text-slate-400">Technology Name</label>
+                <input
+                  type="text"
+                  value={ruleName}
+                  onChange={(e) => setRuleName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-white focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-slate-400">Category</label>
+                <select
+                  value={ruleCategory}
+                  onChange={(e) => setRuleCategory(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-white focus:border-cyan-500 focus:outline-none"
+                >
+                  <option>CMS &amp; E-commerce</option>
+                  <option>Frontend</option>
+                  <option>Backend &amp; Server</option>
+                  <option>CDN / WAF</option>
+                  <option>Anti-bot &amp; CAPTCHA</option>
+                  <option>Payment Providers</option>
+                  <option>Analytics &amp; Chat</option>
+                  <option>DNS / Hosting / Email</option>
+                </select>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPromoteDomain(null)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={ruleSaving || !ruleName.trim()}
+                onClick={async () => {
+                  setRuleSaving(true)
+                  try {
+                    const resp = await api.addCustomRule({
+                      name: ruleName.trim(),
+                      category: ruleCategory,
+                      domain_pattern: promoteDomain,
+                    })
+                    setRuleMsg(`Saved custom rule "${resp.name}" (${resp.pattern}) — total rules: ${resp.rules.total_count}.`)
+                    setPromoteDomain(null)
+                  } catch (err) {
+                    setRuleMsg(err instanceof Error ? err.message : 'Failed to save custom rule')
+                    setPromoteDomain(null)
+                  } finally {
+                    setRuleSaving(false)
+                  }
+                }}
+                className="rounded-lg bg-cyan-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+              >
+                {ruleSaving ? 'Saving…' : 'Save & Reload'}
+              </button>
+            </div>
           </div>
         </div>
       )}

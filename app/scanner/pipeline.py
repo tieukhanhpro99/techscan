@@ -12,11 +12,13 @@ from app.config import Settings
 from app.database import Database
 from app.events import ScanEventBus
 from app.models import DISPLAY_CATEGORIES, ScanRequest
+from app.scanner.platform_insights import extract_platform_insights
 from app.scanner.tier1_network import run_tier1
 from app.scanner.tier2_http import run_tier2
 from app.scanner.tier3_browser import (
     BrowserSession,
     detect_challenges,
+    fetch_and_scan_js_bundles,
     is_hard_block_page,
     scan_page_with_browser,
 )
@@ -199,6 +201,9 @@ class ScanPipeline:
                     "safe_cart_probe is ignored at depth=fast (fast = Tier 1 + Tier 2 only). "
                     "Use standard/deep depth for the cart probe."
                 )
+            js_probe_paths = self.rule_engine.get_js_probe_paths()
+            dom_prop_rules = self.rule_engine.get_dom_property_rules()
+
             if req.depth in {"standard", "deep"}:
                 initial_blocking = _has_blocking_challenge(
                     all_challenges, root_status_for_block, root_html_for_block
@@ -242,6 +247,8 @@ class ScanPipeline:
                                 save_screenshots=req.save_screenshots,
                                 screenshot_dir=screenshot_dir if req.save_screenshots else None,
                                 timeout=float(self.settings.tier3_timeout),
+                                js_probe_paths=js_probe_paths,
+                                dom_prop_rules=dom_prop_rules,
                             )
                             need_auto_retry = (
                                 req.use_stealth == "auto"
@@ -276,6 +283,8 @@ class ScanPipeline:
                                     screenshot_dir=screenshot_dir if req.save_screenshots else None,
                                     timeout=float(self.settings.tier4_timeout),
                                     on_event=lambda msg: self.event_bus.publish(job_id, "progress", msg, progress=78, tier=4),
+                                    js_probe_paths=js_probe_paths,
+                                    dom_prop_rules=dom_prop_rules,
                                 )
 
                         # First session is now CLOSED before any retry session starts.
@@ -343,6 +352,8 @@ class ScanPipeline:
                                         save_screenshots=req.save_screenshots,
                                         screenshot_dir=screenshot_dir if req.save_screenshots else None,
                                         timeout=float(self.settings.tier3_timeout),
+                                        js_probe_paths=js_probe_paths,
+                                        dom_prop_rules=dom_prop_rules,
                                     )
                                     ch_before = len(root_snap.get("challenge_detected") or [])
                                     ch_after = len(snap2.get("challenge_detected") or [])
@@ -392,6 +403,8 @@ class ScanPipeline:
                                             screenshot_dir=screenshot_dir if req.save_screenshots else None,
                                             timeout=float(self.settings.tier4_timeout),
                                             on_event=lambda msg: self.event_bus.publish(job_id, "progress", msg, progress=78, tier=4),
+                                            js_probe_paths=js_probe_paths,
+                                            dom_prop_rules=dom_prop_rules,
                                         )
                             except Exception as exc:
                                 bypass_succeeded = False
@@ -422,8 +435,35 @@ class ScanPipeline:
                         warnings.append(msg)
                         self.event_bus.publish(job_id, "progress", msg, progress=68, tier=3)
 
+            # Fetch top app JS bundles (standard/deep) to fingerprint bundled SPA libraries.
+            js_bundles: list[dict[str, str]] = []
+            if req.depth in {"standard", "deep"}:
+                all_script_srcs = list(
+                    dict.fromkeys(
+                        src
+                        for p in pages_for_rules
+                        for src in (p.get("script_srcs") or [])
+                    )
+                )
+                try:
+                    js_bundles = await asyncio.wait_for(
+                        fetch_and_scan_js_bundles(
+                            all_script_srcs,
+                            root_url=final_url,
+                            proxy_url=proxy_url,
+                            dns_cache=dns_cache,
+                            max_bundles=4,
+                            max_bytes=350_000,
+                        ),
+                        timeout=8.0,
+                    )
+                except Exception:
+                    js_bundles = []
+
             # --- Tier 5: Multi-Source Rule Engine & Unknown SDK Discovery ---
             self.event_bus.publish(job_id, "progress", "Tier 5: Matching Wappalyzer + custom rules & discovering unknown SDKs…", progress=88, tier=5)
+            csp_domains = tier2_res.get("csp_domains") or []
+            favicon_mmh3 = (tier2_res.get("favicon") or {}).get("mmh3_hash")
             signals = {
                 "root_url": final_url,
                 "dns_records": dns_res.get("records") or {},
@@ -431,8 +471,21 @@ class ScanPipeline:
                 "robots_txt": (tier2_res.get("robots_txt") or {}).get("preview") or "",
                 "probes": tier2_res.get("probes") or [],
                 "pages": pages_for_rules,
+                "csp_domains": csp_domains,
+                "favicon_mmh3": favicon_mmh3,
+                "js_bundles": js_bundles,
             }
             technologies, unmatched = self.rule_engine.analyze(signals)
+
+            platform_insights = extract_platform_insights(
+                root_url=final_url,
+                pages=pages_for_rules,
+                probes=tier2_res.get("probes") or [],
+                manifest=tier2_res.get("manifest"),
+                oidc_config=tier2_res.get("oidc_config"),
+                csp_domains=csp_domains,
+                checkout_data=cart_probe_result.get("detected_checkout_data"),
+            )
 
             grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for tech in technologies:
@@ -540,6 +593,8 @@ class ScanPipeline:
                 "bypass_note": bypass_note,
                 "tier_errors": tier_errors,
                 "warnings": warnings,
+                "platform_insights": platform_insights,
+                "csp_domains": csp_domains,
                 "raw": raw_payload,
             }
 

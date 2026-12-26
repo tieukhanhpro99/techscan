@@ -11,6 +11,7 @@
     "cookies": { "wordpress_logged_in_": "", "wp-settings-": "", "wordpress_test_cookie": "" },
     "robots": ["/wp-admin/"],
     "probe": ["/wp-json/", "/wp-login.php", "/xmlrpc.php"],
+    "faviconHash": [1198047028, 708578229],
     "dom": {
       "body.wp-embedded-content, body[class*='wp-']": "",
       "link#wp-block-library-css": "",
@@ -35,7 +36,8 @@
     "network": ["cdn\\.shopify\\.com", "monorail-edge\\.shopifysvc\\.com", "/cart/add\\.js"],
     "js": { "Shopify.theme": "", "Shopify.shop": "" },
     "dns": { "CNAME": "myshopify\\.com" },
-    "probe": ["/meta.json"]
+    "probe": ["/meta.json"],
+    "faviconHash": [-1201164143]
   },
   "Magento / Adobe Commerce": {
     "categories": ["CMS & E-commerce"],
@@ -44,6 +46,7 @@
     "html": ["/static/version", "text/x-magento-init", "Magento_Ui/"],
     "scriptSrc": ["/static/frontend/", "mage/requirejs"],
     "js": { "Mage": "", "require.s.contexts._.config.baseUrl": "static/frontend" },
+    "faviconHash": [-38580010],
     "implies": ["PHP"]
   },
   "OpenCart": {
@@ -256,8 +259,8 @@
   },
   "Laravel": {
     "categories": ["Backend & Server"],
-    "cookies": { "laravel_session": "", "XSRF-TOKEN": "" },
-    "html": ["name=\"csrf-token\"", "window\\.Laravel"],
+    "cookies": { "laravel_session": "" },
+    "html": ["window\\.Laravel"],
     "implies": ["PHP"]
   },
   "Symfony": {
@@ -307,9 +310,9 @@
   },
   "Ruby on Rails": {
     "categories": ["Backend & Server"],
-    "headers": { "X-Runtime": "", "X-Request-Id": "" },
+    "headers": { "X-Runtime": "\\;confidence:40" },
     "meta": { "csrf-param": "^authenticity_token$" },
-    "cookies": { "_session_id": "" }
+    "cookies": { "_rails_session": "" }
   },
   "ASP.NET": {
     "categories": ["Backend & Server"],
@@ -319,7 +322,6 @@
   },
   "Java / Spring": {
     "categories": ["Backend & Server"],
-    "cookies": { "JSESSIONID": "" },
     "headers": { "X-Application-Context": "", "Server": "Jetty|Tomcat|GlassFish|WildFly" },
     "implies": ["Java", "Spring"]
   },
@@ -331,7 +333,6 @@
   },
   "Spring": {
     "categories": ["Backend & Server"],
-    "cookies": { "JSESSIONID": "" },
     "headers": { "X-Application-Context": "" },
     "html": ["org\\.springframework|Spring WebFlux|Spring Boot|Whitelabel Error Page"],
     "implies": ["Java"]
@@ -527,22 +528,30 @@
   },
   "Google reCAPTCHA v2": {
     "categories": ["Anti-bot & CAPTCHA"],
-    "scriptSrc": ["google\\.com/recaptcha/api\\.js(?!.*render=)", "recaptcha\\.net/recaptcha/api\\.js"],
-    "iframe": ["google\\.com/recaptcha/api2/anchor", "recaptcha\\.net/recaptcha/api2/"],
-    "html": ["class=\"g-recaptcha\""],
-    "js": { "grecaptcha.render": "" }
+    "scriptSrc": [
+      "(?:google\\.com|recaptcha\\.net)/recaptcha/api\\.js(?:$|\\?render=explicit|\\?(?!.*render=(?!explicit)))"
+    ],
+    "iframe": [
+      "(?:google\\.com|recaptcha\\.net)/recaptcha/api2/anchor",
+      "(?:google\\.com|recaptcha\\.net)/recaptcha/api2/bframe"
+    ],
+    "html": ["class=[\"'][^\"']*\\bg-recaptcha\\b"],
+    "excludes": ["reCAPTCHA"]
   },
   "Google reCAPTCHA v3": {
     "categories": ["Anti-bot & CAPTCHA"],
-    "scriptSrc": ["google\\.com/recaptcha/api\\.js\\?.*render=", "recaptcha\\.net/recaptcha/api\\.js\\?.*render="],
-    "network": ["google\\.com/recaptcha/api2/reload"],
-    "js": { "grecaptcha.execute": "" }
+    "scriptSrc": [
+      "(?:google\\.com|recaptcha\\.net)/recaptcha/api\\.js\\?[^\"']*render=(?!explicit)[A-Za-z0-9_-]{20,}"
+    ],
+    "excludes": ["reCAPTCHA"]
   },
   "Google reCAPTCHA Enterprise": {
     "categories": ["Anti-bot & CAPTCHA"],
-    "scriptSrc": ["google\\.com/recaptcha/enterprise\\.js", "recaptcha\\.net/recaptcha/enterprise\\.js"],
-    "network": ["recaptcha/enterprise/"],
-    "js": { "grecaptcha.enterprise": "" }
+    "scriptSrc": ["(?:google\\.com|recaptcha\\.net)/recaptcha/enterprise\\.js"],
+    "iframe": ["(?:google\\.com|recaptcha\\.net)/recaptcha/enterprise/"],
+    "network": ["/recaptcha/enterprise/"],
+    "js": { "grecaptcha.enterprise": "" },
+    "excludes": ["reCAPTCHA", "Google reCAPTCHA v2", "Google reCAPTCHA v3"]
   },
   "hCaptcha": {
     "categories": ["Anti-bot & CAPTCHA"],
@@ -664,6 +673,7 @@
     "categories": ["Payment Providers"],
     "scriptSrc": ["applepay\\.cdn-apple\\.com"],
     "html": ["apple-pay-button", "applepay"],
+    "probe": ["/.well-known/apple-developer-merchantid-domain-association"],
     "js": { "ApplePaySession": "" }
   },
   "Google Pay": {
@@ -767,10 +777,10 @@
 
   "Google Analytics 4": {
     "categories": ["Analytics & Chat"],
-    "scriptSrc": ["googletagmanager\\.com/gtag/js\\?id=G-"],
+    "scriptSrc": ["googletagmanager\\.com/gtag/js\\?id=G-[A-Z0-9]{8,12}"],
     "network": ["google-analytics\\.com/g/collect", "analytics\\.google\\.com/g/collect"],
-    "html": ["G-[A-Z0-9]{8,12}"],
-    "js": { "gtag": "" }
+    "html": ["gtag\\(['\"]config['\"],\\s*['\"]G-[A-Z0-9]{8,12}['\"]", "googletagmanager\\.com/gtag/js\\?id=G-[A-Z0-9]{8,12}"],
+    "excludes": ["Google Analytics"]
   },
   "Google Tag Manager": {
     "categories": ["Analytics & Chat"],
@@ -783,7 +793,8 @@
     "scriptSrc": ["connect\\.facebook\\.net/.*/fbevents\\.js"],
     "network": ["facebook\\.com/tr", "connect\\.facebook\\.net"],
     "cookies": { "_fbp": "", "_fbc": "" },
-    "js": { "fbq": "" }
+    "js": { "fbq": "" },
+    "excludes": ["Facebook Pixel"]
   },
   "TikTok Pixel": {
     "categories": ["Analytics & Chat"],
@@ -877,7 +888,8 @@
   "AWS": {
     "categories": ["DNS / Hosting / Email"],
     "headers": { "X-Amz-Request-Id": "", "X-Amz-Id-2": "", "Server": "AmazonS3|awselb" },
-    "dns": { "CNAME": "amazonaws\\.com", "NS": "awsdns" }
+    "dns": { "CNAME": "amazonaws\\.com", "NS": "awsdns" },
+    "excludes": ["Amazon Web Services"]
   },
   "Google Cloud": {
     "categories": ["DNS / Hosting / Email"],
@@ -976,5 +988,136 @@
     "scriptSrc": ["chimpstatic\\.com", "list-manage\\.com"],
     "dns": { "TXT": "servers\\.mcsv\\.net" },
     "html": ["list-manage\\.com/subscribe"]
+  },
+
+  "Auth0": {
+    "categories": ["DNS / Hosting / Email"],
+    "scriptSrc": ["cdn\\.auth0\\.com"],
+    "network": ["auth0\\.com/oauth", "\\.auth0\\.com/"],
+    "bundle": ["@auth0/auth0-", "auth0-spa-js"]
+  },
+  "Clerk": {
+    "categories": ["DNS / Hosting / Email"],
+    "scriptSrc": ["clerk\\..*/npm/@clerk/", "clerk\\.browser\\.js"],
+    "network": ["clerk\\.accounts\\.dev", "api\\.clerk\\.com"],
+    "js": { "Clerk": "" },
+    "bundle": ["@clerk/nextjs", "@clerk/clerk-react"]
+  },
+  "Okta": {
+    "categories": ["DNS / Hosting / Email"],
+    "scriptSrc": ["oktacdn\\.com"],
+    "network": ["\\.okta\\.com/", "\\.oktapreview\\.com/"],
+    "bundle": ["@okta/okta-auth-js"]
+  },
+  "Keycloak": {
+    "categories": ["DNS / Hosting / Email"],
+    "html": ["/realms/", "keycloak"],
+    "network": ["/realms/.+/protocol/openid-connect"],
+    "faviconHash": [-120182684],
+    "bundle": ["keycloak-js"]
+  },
+  "AWS Cognito": {
+    "categories": ["DNS / Hosting / Email"],
+    "network": ["cognito-idp\\..*\\.amazonaws\\.com", "auth\\..*\\.amazoncognito\\.com"],
+    "bundle": ["amazon-cognito-identity-js"]
+  },
+  "Supabase Auth": {
+    "categories": ["DNS / Hosting / Email"],
+    "network": ["\\.supabase\\.co/auth/v1"],
+    "bundle": ["@supabase/auth-js", "@supabase/supabase-js"]
+  },
+  "Firebase": {
+    "categories": ["DNS / Hosting / Email"],
+    "scriptSrc": ["gstatic\\.com/firebasejs/([\\d.]+)/\\;version:\\1"],
+    "network": ["firebaseio\\.com", "identitytoolkit\\.googleapis\\.com", "firestore\\.googleapis\\.com"],
+    "bundle": ["firebase/app", "firebase/auth", "initializeApp"]
+  },
+
+  "TanStack Query": {
+    "categories": ["Frontend"],
+    "bundle": ["@tanstack/react-query", "QueryClientProvider", "tanstack-query"]
+  },
+  "Redux": {
+    "categories": ["Frontend"],
+    "js": { "__REDUX_DEVTOOLS_EXTENSION__": "" },
+    "bundle": ["@reduxjs/toolkit", "redux-persist", "__REDUX_DEVTOOLS_EXTENSION__"]
+  },
+  "Zustand": {
+    "categories": ["Frontend"],
+    "bundle": ["zustand/middleware", "zustand/vanilla"]
+  },
+  "Axios": {
+    "categories": ["Frontend"],
+    "bundle": ["isAxiosError", "axios/1\\.([\\d.]+)\\;version:\\1", "ERR_BAD_RESPONSE"]
+  },
+  "Apollo GraphQL": {
+    "categories": ["Frontend"],
+    "js": { "__APOLLO_CLIENT__": "" },
+    "bundle": ["@apollo/client", "ApolloClient", "InMemoryCache"]
+  },
+  "Radix UI": {
+    "categories": ["Frontend"],
+    "html": ["data-radix-popper-content-wrapper", "data-radix-collection-item"],
+    "bundle": ["@radix-ui/react-", "radix-ui"]
+  },
+  "Ant Design": {
+    "categories": ["Frontend"],
+    "html": ["class=\"[^\"]*\\bant-(?:btn|layout|menu|form)\\b"],
+    "bundle": ["ant-design", "antd/es/"]
+  },
+  "Chakra UI": {
+    "categories": ["Frontend"],
+    "html": ["data-theme=\"", "chakra-ui-color-mode"],
+    "bundle": ["@chakra-ui/react", "chakra-ui"]
+  },
+  "Framer Motion": {
+    "categories": ["Frontend"],
+    "bundle": ["framer-motion", "data-projection-id"]
+  },
+  "Zod": {
+    "categories": ["Frontend"],
+    "bundle": ["ZodError", "invalid_type_error", "required_error"]
+  },
+  "Three.js": {
+    "categories": ["Frontend"],
+    "js": { "THREE.REVISION": "^(\\d+)$\\;version:\\1" },
+    "bundle": ["THREE\\.WebGLRenderer", "three\\.module"]
+  },
+  "Chart.js": {
+    "categories": ["Frontend"],
+    "js": { "Chart.version": "^([\\d.]+)$\\;version:\\1" },
+    "bundle": ["chart\\.js/auto", "Chart\\.register"]
+  },
+  "ECharts": {
+    "categories": ["Frontend"],
+    "js": { "echarts.version": "^([\\d.]+)$\\;version:\\1" },
+    "bundle": ["echarts\\.init", "apache-echarts"]
+  },
+  "Supabase": {
+    "categories": ["Backend & Server"],
+    "network": ["\\.supabase\\.co/rest/v1", "\\.supabase\\.co/storage/v1"],
+    "bundle": ["@supabase/supabase-js"]
+  },
+  "Grafana": {
+    "categories": ["Analytics & Chat"],
+    "js": { "grafanaBootData": "" },
+    "faviconHash": [1915295022]
+  },
+  "GitLab": {
+    "categories": ["Backend & Server"],
+    "cookies": { "_gitlab_session": "" },
+    "meta": { "application-name": "^GitLab$" },
+    "faviconHash": [1278323681]
+  },
+  "Jenkins": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Jenkins": "([\\d.]+)\\;version:\\1" },
+    "faviconHash": [81586312]
+  },
+  "cPanel": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "Server": "cpsrvd" },
+    "cookies": { "cpsession": "" },
+    "faviconHash": [1993518473]
   }
 }

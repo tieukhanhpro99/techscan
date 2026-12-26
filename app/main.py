@@ -21,6 +21,7 @@ from app.database import Database
 from app.events import ScanEventBus
 from app.models import (
     CompareResponse,
+    CustomRuleCreateRequest,
     ScanAcceptedResponse,
     ScanRequest,
 )
@@ -152,6 +153,57 @@ def create_app(
         limit: Annotated[int, Query(ge=1, le=2000)] = 500,
     ) -> dict[str, Any]:
         return rule_engine.catalog_view(search=search, source=source, limit=limit)
+
+    @api.post("/rules/custom", status_code=201)
+    async def add_custom_rule(payload: CustomRuleCreateRequest) -> dict[str, Any]:
+        """Promote an unknown domain/pattern into data/rules/custom/overlay.json and reload."""
+        import json as _json
+        import os as _os
+        import re as _re
+        import tempfile as _tempfile
+
+        raw_pat = payload.domain_pattern.strip()
+        # Escape plain hostnames (e.g. sdk.vendor.io) so dots match literally.
+        if _re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}", raw_pat):
+            pattern_str = _re.escape(raw_pat.lower())
+        else:
+            try:
+                _re.compile(raw_pat)
+            except _re.error as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid regex pattern: {exc}")
+            pattern_str = raw_pat
+
+        overlay_path = cfg.rules_dir / "custom" / "overlay.json"
+        overlay_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            existing: dict[str, Any] = (
+                _json.loads(overlay_path.read_text(encoding="utf-8"))
+                if overlay_path.exists()
+                else {}
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not read overlay.json: {exc}")
+
+        rule_name = payload.name.strip()
+        entry = dict(existing.get(rule_name) or {})
+        cats = list(dict.fromkeys([*(entry.get("categories") or []), payload.category.strip()]))
+        entry["categories"] = cats
+        for sig in payload.signal_types:
+            prev = entry.get(sig) or []
+            if isinstance(prev, str):
+                prev = [prev]
+            entry[sig] = list(dict.fromkeys([*prev, pattern_str]))
+        existing[rule_name] = entry
+
+        with _tempfile.NamedTemporaryFile(
+            dir=overlay_path.parent, mode="w", encoding="utf-8", delete=False, suffix=".tmp"
+        ) as tmp:
+            _json.dump(existing, tmp, ensure_ascii=False, indent=2)
+            tmp_path = tmp.name
+        _os.replace(tmp_path, overlay_path)
+
+        await run_in_threadpool(rule_engine.load, cfg.rules_dir)
+        return {"saved": True, "name": rule_name, "pattern": pattern_str, "rules": rule_engine.summary()}
 
     @api.post("/rules/sync")
     async def sync_rules(

@@ -108,6 +108,18 @@ export const api = {
     return request('/api/v1/rules/sync', { method: 'POST' })
   },
 
+  addCustomRule(payload: {
+    name: string
+    category: string
+    domain_pattern: string
+    signal_types?: ('network' | 'scriptSrc' | 'iframe')[]
+  }): Promise<{ saved: boolean; name: string; pattern: string; rules: Record<string, number> }> {
+    return request('/api/v1/rules/custom', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
   runCleanup(): Promise<{ deleted_scans: number; retention_days: number }> {
     return request('/api/v1/maintenance/cleanup', { method: 'POST' })
   },

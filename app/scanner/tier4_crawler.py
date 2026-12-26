@@ -240,6 +240,15 @@ def select_priority_pages(
     return selected
 
 
+def _schedule_response_read(resp, coro_fn) -> None:
+    import asyncio as _asyncio
+
+    try:
+        _asyncio.get_running_loop().create_task(coro_fn(resp))
+    except RuntimeError:
+        pass
+
+
 def _step(step: str, status: str, detail: str, url: str | None = None) -> dict[str, Any]:
     return {
         "step": step,
@@ -298,6 +307,8 @@ async def run_safe_cart_probe(
 
     def _finish() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         result["signals_captured"] = _signals()
+        if detected_checkout_data:
+            result["detected_checkout_data"] = detected_checkout_data
         return result, captured_pages
 
     def _remaining_ms(default: int = 15_000) -> int:
@@ -312,6 +323,34 @@ async def run_safe_cart_probe(
     page = await session.context.new_page()
     network_log: list[dict[str, Any]] = []
     attach_network_listeners(page, network_log, max_entries=250)
+    detected_checkout_data: dict[str, Any] = {}
+
+    # Passively inspect small JSON responses from cart/checkout endpoints (no PII stored).
+    async def _on_cart_response(resp) -> None:
+        try:
+            rurl = resp.url.lower()
+            if not any(k in rurl for k in ("/cart.js", "/wc/store/v1/cart", "/api/cart", "payment_methods", "/checkout")):
+                return
+            ct = (resp.headers.get("content-type") or "").lower()
+            if "json" not in ct:
+                return
+            raw_text = (await resp.text())[:32_000]
+            import json as _json
+            data = _json.loads(raw_text)
+            if not isinstance(data, dict):
+                return
+            if data.get("currency"):
+                detected_checkout_data["currency"] = sanitize_text(str(data["currency"]), 12)
+            if isinstance(data.get("payment_methods"), list):
+                detected_checkout_data["payment_methods"] = [
+                    sanitize_text(str(m), 60) for m in data["payment_methods"][:20]
+                ]
+            if isinstance(data.get("totals"), dict) and data["totals"].get("currency_code"):
+                detected_checkout_data["currency"] = sanitize_text(str(data["totals"]["currency_code"]), 12)
+        except Exception:
+            pass
+
+    page.on("response", lambda r: _schedule_response_read(r, _on_cart_response))
 
     _btn_collector_js = """
         () => {
@@ -649,6 +688,8 @@ async def run_tier4(
     screenshot_dir: Path | None,
     timeout: float = 90.0,
     on_event: Callable[[str], None] | None = None,
+    js_probe_paths: list[str] | None = None,
+    dom_prop_rules: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]], dict[str, Any], dict[str, str]]:
     deadline = time.monotonic() + timeout
     crawled_pages: list[dict[str, Any]] = []
@@ -684,6 +725,8 @@ async def run_tier4(
                 save_screenshots=save_screenshots,
                 screenshot_dir=screenshot_dir if save_screenshots else None,
                 timeout=min(18.0, remaining),
+                js_probe_paths=js_probe_paths,
+                dom_prop_rules=dom_prop_rules,
             )
             crawled_pages.append(snap)
             if shot:

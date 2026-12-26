@@ -58,6 +58,59 @@ JS_GLOBALS_PROBE = """
 }
 """
 
+JS_DYNAMIC_PATHS_PROBE = """
+(paths) => {
+  const out = {};
+  for (const path of paths) {
+    try {
+      const parts = path.split('.');
+      let cur = window;
+      let ok = true;
+      for (const p of parts) {
+        if (cur === null || cur === undefined || !(p in Object(cur))) { ok = false; break; }
+        cur = cur[p];
+      }
+      if (!ok || cur === undefined || cur === null) continue;
+      if (typeof cur === 'string' || typeof cur === 'number' || typeof cur === 'boolean') {
+        const s = String(cur).slice(0, 80);
+        if (s !== 'false' && s !== '') out[path] = s;
+      } else {
+        out[path] = true;
+      }
+    } catch (_) {}
+  }
+  return out;
+}
+"""
+
+DOM_PROPERTIES_PROBE = """
+(rules) => {
+  const out = {};
+  for (const r of rules) {
+    try {
+      const els = document.querySelectorAll(r.selector);
+      if (!els || els.length === 0) continue;
+      const hits = {};
+      for (let i = 0; i < Math.min(els.length, 20); i++) {
+        const el = els[i];
+        for (const prop of r.props) {
+          try {
+            if (prop in el && el[prop] !== undefined && el[prop] !== null) {
+              const v = el[prop];
+              hits[prop] = (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+                ? String(v).slice(0, 80)
+                : true;
+            }
+          } catch (_) {}
+        }
+      }
+      if (Object.keys(hits).length > 0) out[r.selector] = hits;
+    } catch (_) {}
+  }
+  return out;
+}
+"""
+
 DOM_EXTRACT_SCRIPT = """
 () => {
   const meta = {};
@@ -129,6 +182,36 @@ DOM_EXTRACT_SCRIPT = """
       text: (el.children.length === 0 ? (el.textContent || '') : '').trim().slice(0, 160),
     });
   });
+  // Capture safe platform metadata (Next.js / Nuxt / Shopify) for deep insights.
+  const platformMeta = {};
+  try {
+    if (window.Shopify) {
+      platformMeta.shopify = {
+        shop: window.Shopify.shop ? String(window.Shopify.shop).slice(0, 120) : null,
+        theme_name: window.Shopify.theme?.name ? String(window.Shopify.theme.name).slice(0, 120) : null,
+        theme_id: window.Shopify.theme?.id ? String(window.Shopify.theme.id).slice(0, 40) : null,
+        currency: window.Shopify.currency?.active ? String(window.Shopify.currency.active).slice(0, 12) : null,
+      };
+    }
+  } catch (_) {}
+  try {
+    if (window.__NEXT_DATA__) {
+      const nd = window.__NEXT_DATA__;
+      platformMeta.nextjs = {
+        has_next_data: true,
+        build_id: nd.buildId ? String(nd.buildId).slice(0, 80) : null,
+        locale: nd.locale ? String(nd.locale).slice(0, 20) : null,
+        locales: Array.isArray(nd.locales) ? nd.locales.slice(0, 20).map(String) : [],
+        next_export: Boolean(nd.nextExport),
+      };
+    }
+  } catch (_) {}
+  try {
+    if (window.__NUXT__) {
+      platformMeta.nuxt = { detected: true };
+    }
+  } catch (_) {}
+
   return {
     title: (document.title || '').slice(0, 300),
     meta,
@@ -138,6 +221,7 @@ DOM_EXTRACT_SCRIPT = """
     iframes: Array.from(new Set([...iframes, ...shadowIframes])),
     links,
     domElements,
+    platformMeta,
     html: (document.documentElement ? document.documentElement.outerHTML : '').slice(0, 350000),
   };
 }
@@ -565,6 +649,69 @@ def attach_network_listeners(page, store: list[dict[str, Any]], max_entries: int
     page.on("requestfailed", on_failed)
 
 
+async def fetch_and_scan_js_bundles(
+    script_srcs: list[str],
+    root_url: str,
+    proxy_url: str | None = None,
+    dns_cache: dict[str, list[str]] | None = None,
+    max_bundles: int = 4,
+    max_bytes: int = 350_000,
+) -> list[dict[str, str]]:
+    """Fetch a few main app JS bundles (same-origin / chunk assets, SSRF-guarded)
+    so modern SPA libraries hidden inside bundled code can be fingerprinted."""
+    import httpx
+    from app.scanner.tier1_network import extract_apex_domain
+
+    root_host = (urlparse(root_url).hostname or "").lower()
+    root_apex = extract_apex_domain(root_host) if root_host else ""
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for src in script_srcs:
+        if not src or src in seen or not src.startswith(("http://", "https://")):
+            continue
+        p = urlparse(src)
+        h = (p.hostname or "").lower()
+        if not h or extract_apex_domain(h) != root_apex:
+            continue
+        path_low = p.path.lower()
+        if not path_low.endswith((".js", ".mjs")):
+            continue
+        # Prioritize app/main/index/vendor chunks
+        if any(k in path_low for k in ("/_next/static/chunks/", "/_nuxt/", "/assets/", "/static/js/", "main", "app", "index", "bundle", "vendor")):
+            seen.add(src)
+            candidates.append(src)
+        elif len(candidates) < max_bundles:
+            seen.add(src)
+            candidates.append(src)
+        if len(candidates) >= max_bundles:
+            break
+
+    if not candidates:
+        return []
+
+    bundles: list[dict[str, str]] = []
+    client_kwargs: dict[str, Any] = {"follow_redirects": False, "timeout": 5.0}
+    if proxy_url:
+        client_kwargs["proxy"] = proxy_url
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        for url in candidates:
+            try:
+                await validate_url(url, cache=dns_cache)
+                async with client.stream("GET", url) as resp:
+                    if resp.status_code != 200:
+                        continue
+                    buf = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        buf.extend(chunk)
+                        if len(buf) >= max_bytes:
+                            buf = buf[:max_bytes]
+                            break
+                bundles.append({"url": url, "content": buf.decode("utf-8", errors="replace")})
+            except Exception:
+                continue
+    return bundles
+
+
 async def extract_page_snapshot(
     page,
     network_log: list[dict[str, Any]],
@@ -572,25 +719,32 @@ async def extract_page_snapshot(
     main_status: int | None,
     requested_url: str,
     tier: int = 3,
+    js_probe_paths: list[str] | None = None,
+    dom_prop_rules: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    from app.scanner.tier1_network import extract_apex_domain
+
     dom_data = await page.evaluate(DOM_EXTRACT_SCRIPT)
     js_globals = await page.evaluate(JS_GLOBALS_PROBE)
-    # Enumerate top-level window keys so community rules keyed on arbitrary
-    # globals (not in the fixed probe list) can still match by presence.
-    try:
-        extra_keys = await page.evaluate(
-            "() => Object.getOwnPropertyNames(window).filter(k => !k.startsWith('__playwright') && k.length <= 80).slice(0, 2000)"
-        )
-        for k in extra_keys or []:
-            js_globals.setdefault(str(k), True)
-        # Common version holders exposed at top level.
-        top_vals = await page.evaluate(
-            "() => { const o={}; for (const k of ['jQuery','React','Vue','angular']){ try{ const v=window[k]; if(v){ o[k]= (v.version||v.fn?.jquery||v.VERSION||true); } }catch(_){} } return o; }"
-        )
-        for k, v in (top_vals or {}).items():
-            js_globals[k] = v
-    except Exception:
-        pass
+    # Dynamically probe exact dotted JS paths from loaded rules (no generic window-key
+    # fallback that causes sessionStorage/window.jQuery/window.grecaptcha false positives!).
+    if js_probe_paths:
+        try:
+            dyn_hits = await page.evaluate(JS_DYNAMIC_PATHS_PROBE, js_probe_paths)
+            if isinstance(dyn_hits, dict):
+                js_globals.update(dyn_hits)
+        except Exception:
+            pass
+    # Evaluate real DOM JS properties (fixes Preact/React/Vue/Angular DOM property rules).
+    dom_properties: dict[str, dict[str, Any]] = {}
+    if dom_prop_rules:
+        try:
+            props_res = await page.evaluate(DOM_PROPERTIES_PROBE, dom_prop_rules)
+            if isinstance(props_res, dict):
+                dom_properties = props_res
+        except Exception:
+            pass
+
     # Best-effort globals inside (same-origin accessible) frames.
     frame_globals: dict[str, Any] = {}
     for frame in page.frames:
@@ -607,19 +761,28 @@ async def extract_page_snapshot(
     frame_urls = [f.url for f in page.frames if f.url and f.url.startswith(("http://", "https://"))]
     all_iframes = list(dict.fromkeys([*(dom_data.get("iframes") or []), *frame_urls]))
 
+    # Filter cookies to FIRST-PARTY domain only so third-party iframe cookies
+    # (e.g. Cloudflare widget cookie on an Akamai site) don't bleed attribution.
+    target_host = (urlparse(page.url or requested_url).hostname or "").lower()
+    target_apex = extract_apex_domain(target_host) if target_host else ""
     cookies_raw = await page.context.cookies()
-    cookies = [
-        {
-            "name": sanitize_text(c.get("name", ""), 128),
-            "value": sanitize_text(c.get("value", "") or "", 80),
-            "secure": bool(c.get("secure")),
-            "http_only": bool(c.get("httpOnly")),
-            "same_site": c.get("sameSite"),
-            "domain": c.get("domain"),
-        }
-        for c in cookies_raw
-        if c.get("name")
-    ]
+    cookies = []
+    for c in cookies_raw:
+        if not c.get("name"):
+            continue
+        cdom = str(c.get("domain") or "").lstrip(".").lower()
+        if target_apex and cdom and cdom != target_apex and not cdom.endswith("." + target_apex):
+            continue
+        cookies.append(
+            {
+                "name": sanitize_text(c.get("name", ""), 128),
+                "value": sanitize_text(c.get("value", "") or "", 80),
+                "secure": bool(c.get("secure")),
+                "http_only": bool(c.get("httpOnly")),
+                "same_site": c.get("sameSite"),
+                "domain": c.get("domain"),
+            }
+        )
 
     headers = {k.lower(): v for k, v in (main_response_headers or {}).items()}
     net_urls = [r.get("url", "") for r in network_log]
@@ -648,6 +811,8 @@ async def extract_page_snapshot(
         "iframes": all_iframes,
         "internal_links": dom_data.get("links") or [],
         "dom_elements": dom_data.get("domElements") or [],
+        "dom_properties": dom_properties,
+        "platform_meta": dom_data.get("platformMeta") or {},
         "html": dom_data.get("html") or "",
         "js_globals": js_globals or {},
         "network_requests": list(network_log),
@@ -663,6 +828,8 @@ async def scan_page_with_browser(
     save_screenshots: bool = False,
     screenshot_dir: Path | None = None,
     timeout: float = 30.0,
+    js_probe_paths: list[str] | None = None,
+    dom_prop_rules: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str] | None, str | None]:
     started = time.perf_counter()
     page = await session.context.new_page()
@@ -692,6 +859,8 @@ async def scan_page_with_browser(
             main_status=main_status,
             requested_url=url,
             tier=tier,
+            js_probe_paths=js_probe_paths,
+            dom_prop_rules=dom_prop_rules,
         )
         snapshot["label"] = label
         snapshot["duration_ms"] = int((time.perf_counter() - started) * 1000)

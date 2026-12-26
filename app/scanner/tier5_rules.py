@@ -165,7 +165,9 @@ def _as_dict_patterns(val: Any) -> dict[str, list[CompiledPattern]]:
 class CompiledDomRule:
     selector: str
     attr_patterns: dict[str, list[CompiledPattern]] = field(default_factory=dict)
+    prop_patterns: dict[str, list[CompiledPattern]] = field(default_factory=dict)
     text_patterns: list[CompiledPattern] = field(default_factory=list)
+    has_exists: bool = False
     presence_confidence: int = 100
 
 
@@ -184,6 +186,8 @@ class CompiledRule:
     html: list[CompiledPattern] = field(default_factory=list)
     script_src: list[CompiledPattern] = field(default_factory=list)
     inline_scripts: list[CompiledPattern] = field(default_factory=list)
+    bundle: list[CompiledPattern] = field(default_factory=list)
+    favicon_hashes: set[int] = field(default_factory=set)
     css: list[CompiledPattern] = field(default_factory=list)
     url: list[CompiledPattern] = field(default_factory=list)
     network: list[CompiledPattern] = field(default_factory=list)
@@ -217,13 +221,32 @@ def _compile_dom(val: Any) -> list[CompiledDomRule]:
         for selector, sub in val.items():
             if isinstance(sub, dict):
                 attrs = sub.get("attributes") if isinstance(sub.get("attributes"), dict) else {}
+                props = sub.get("properties") if isinstance(sub.get("properties"), dict) else {}
                 attr_pats = {
                     str(k).lower(): [parse_pattern(p) for p in _as_list(v)] for k, v in attrs.items()
                 }
+                prop_pats = {
+                    str(k): [parse_pattern(p) for p in _as_list(v)] for k, v in props.items()
+                }
                 text_pats = [parse_pattern(p) for p in _as_list(sub.get("text"))] if sub.get("text") else []
-                out.append(CompiledDomRule(str(selector), attr_pats, text_pats))
+                has_exists = "exists" in sub
+                out.append(
+                    CompiledDomRule(
+                        selector=str(selector),
+                        attr_patterns=attr_pats,
+                        prop_patterns=prop_pats,
+                        text_patterns=text_pats,
+                        has_exists=has_exists,
+                    )
+                )
             else:
-                out.append(CompiledDomRule(str(selector), {}, [parse_pattern(p) for p in _as_list(sub)]))
+                out.append(
+                    CompiledDomRule(
+                        selector=str(selector),
+                        text_patterns=[parse_pattern(p) for p in _as_list(sub)],
+                        has_exists=True,
+                    )
+                )
     elif isinstance(val, list):
         for item in val:
             if isinstance(item, dict) and "selector" in item:
@@ -282,6 +305,14 @@ def _compile_rule(name: str, spec: dict[str, Any], source: str, cat_lookup: dict
     implies_raw, implies_conf = _parse_implies(_as_list(spec.get("implies")))
     excludes_raw = [p.split(r"\;")[0].strip() for p in _as_list(spec.get("excludes")) if p.strip()]
 
+    favicon_raw = spec.get("faviconHash") or []
+    favicon_hashes: set[int] = set()
+    for fv in (favicon_raw if isinstance(favicon_raw, list) else [favicon_raw]):
+        try:
+            favicon_hashes.add(int(fv))
+        except (TypeError, ValueError):
+            pass
+
     return CompiledRule(
         name=name,
         categories=categories,
@@ -296,6 +327,8 @@ def _compile_rule(name: str, spec: dict[str, Any], source: str, cat_lookup: dict
         html=[parse_pattern(p) for p in _as_list(spec.get("html"))],
         script_src=[parse_pattern(p) for p in script_srcs],
         inline_scripts=[parse_pattern(p) for p in inline_scripts],
+        bundle=[parse_pattern(p) for p in _as_list(spec.get("bundle"))],
+        favicon_hashes=favicon_hashes,
         css=[parse_pattern(p) for p in _as_list(spec.get("css"))],
         url=[parse_pattern(p) for p in _as_list(spec.get("url"))],
         network=[parse_pattern(p) for p in _as_list(spec.get("network"))],
@@ -317,10 +350,16 @@ def _merge_rule_specs(base: dict[str, Any], override: dict[str, Any]) -> dict[st
             existing = dict(merged.get(key) or {}) if isinstance(merged.get(key), dict) else {}
             existing.update(val)
             merged[key] = existing
-        elif key in {"html", "scriptSrc", "scripts", "css", "url", "network", "iframe", "robots", "certIssuer", "probe", "implies", "excludes"}:
+        elif key in {"html", "scriptSrc", "scripts", "bundle", "css", "url", "network", "iframe", "robots", "certIssuer", "probe", "implies", "excludes"}:
             prev = _as_list(merged.get(key))
             cur = _as_list(val)
             merged[key] = list(dict.fromkeys([*prev, *cur]))
+        elif key == "faviconHash":
+            prev_h = merged.get(key) or []
+            if not isinstance(prev_h, list):
+                prev_h = [prev_h]
+            cur_h = val if isinstance(val, list) else [val]
+            merged[key] = list(dict.fromkeys([*prev_h, *cur_h]))
         else:
             merged[key] = val
     return merged
@@ -445,6 +484,58 @@ class RuleEngine:
             "total_count": len(self.rules),
         }
 
+    def get_js_probe_paths(self, limit: int = 3500) -> list[str]:
+        """Return exact JS global paths from loaded rules (custom/merged prioritized)."""
+        ordered_rules = sorted(
+            self.rules.values(),
+            key=lambda r: (0 if r.source in {"custom", "merged"} else 1, r.name.lower()),
+        )
+        paths: list[str] = []
+        seen: set[str] = set()
+        # Skip unsafe/generic built-ins as standalone probes
+        banned_exact = {
+            "window", "document", "navigator", "localStorage", "sessionStorage",
+            "location", "history", "screen", "performance", "crypto", "fetch",
+            "Object", "Array", "String", "Number", "Boolean", "JSON", "Math",
+            "Promise", "Date", "RegExp", "Error", "Map", "Set", "Symbol",
+            "Intl", "URL", "Headers", "Request", "Response", "Element",
+        }
+        for rule in ordered_rules:
+            for jpath in rule.js.keys():
+                cleaned = jpath.strip()
+                if not cleaned or len(cleaned) > 100 or cleaned in seen or cleaned in banned_exact:
+                    continue
+                # Only allow safe identifier chains like foo.bar.baz or $nuxt
+                if not re.fullmatch(r"[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*", cleaned):
+                    continue
+                seen.add(cleaned)
+                paths.append(cleaned)
+                if len(paths) >= limit:
+                    return paths
+        return paths
+
+    def get_dom_property_rules(self, limit: int = 250) -> list[dict[str, Any]]:
+        """Return DOM selector + JS property checks so Playwright evaluates them accurately."""
+        out: list[dict[str, Any]] = []
+        seen: set[tuple[str, tuple[str, ...]]] = set()
+        ordered_rules = sorted(
+            self.rules.values(),
+            key=lambda r: (0 if r.source in {"custom", "merged"} else 1, r.name.lower()),
+        )
+        for rule in ordered_rules:
+            for dr in rule.dom:
+                if not dr.prop_patterns:
+                    continue
+                prop_names = tuple(sorted(dr.prop_patterns.keys()))
+                key = (dr.selector, prop_names)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({"selector": dr.selector, "props": list(prop_names)})
+                if len(out) >= limit:
+                    return out
+        return out
+
     def catalog_view(self, search: str = "", source: str | None = None, limit: int = 500) -> dict[str, Any]:
         cat_counts: dict[str, int] = defaultdict(int)
         items: list[dict[str, Any]] = []
@@ -497,11 +588,17 @@ class RuleEngine:
         robots_txt = str(signals.get("robots_txt") or "")
         probes: list[dict[str, Any]] = signals.get("probes") or []
         pages: list[dict[str, Any]] = signals.get("pages") or []
+        csp_domains: list[dict[str, str]] = signals.get("csp_domains") or []
+        favicon_mmh3: int | None = signals.get("favicon_mmh3")
+        js_bundles: list[dict[str, str]] = signals.get("js_bundles") or []
 
         detected: dict[str, dict[str, Any]] = {}
         matched_headers: set[str] = set()
         matched_cookies: set[str] = set()
         matched_domains: set[str] = set()
+        # Track evidence dedup keys -> evidence dict so site-wide repeats collapse with seen_on_pages.
+        ev_index: dict[str, dict[tuple[int, str, str], dict[str, Any]]] = defaultdict(dict)
+        ev_pages: dict[str, dict[tuple[int, str, str], set[str]]] = defaultdict(lambda: defaultdict(set))
 
         def record_match(
             rule: CompiledRule,
@@ -530,43 +627,57 @@ class RuleEngine:
 
             entry["confidence"] = min(100, max(entry["confidence"], confidence))
             if version:
-                # Later (browser-tier) evidence may refine an earlier capture.
                 entry["version"] = sanitize_text(version, 40)
-            # Any URL-bearing snippet marks its host as matched for unmatched discovery.
             host = _extract_base_host(str(value_snippet))
             if host and "://" in str(value_snippet):
                 matched_domains.add(host)
 
-            ev_key = (tier, signal_type, sanitize_text(value_snippet, 120), page_url)
-            existing_keys = {
-                (e["tier"], e["signal_type"], e["value_snippet"], e["page_url"])
-                for e in entry["evidence"]
-            }
-            if ev_key not in existing_keys and len(entry["evidence"]) < 12:
-                entry["evidence"].append(
-                    {
-                        "tier": tier,
-                        "signal_type": signal_type,
-                        "pattern": sanitize_text(pattern_raw, 140) if pattern_raw else None,
-                        "value_snippet": sanitize_text(value_snippet, 160),
-                        "page_url": page_url,
-                        "direct": direct,
-                        "confidence": confidence,
-                    }
-                )
+            clean_snippet = sanitize_text(value_snippet, 160)
+            ev_key = (tier, signal_type, clean_snippet)
+            existing = ev_index[rule.name].get(ev_key)
+            if existing is not None:
+                ev_pages[rule.name][ev_key].add(page_url or root_url)
+                existing["seen_on_pages"] = len(ev_pages[rule.name][ev_key])
+                return
+
+            if len(entry["evidence"]) < 10:
+                ev_obj = {
+                    "tier": tier,
+                    "signal_type": signal_type,
+                    "pattern": sanitize_text(pattern_raw, 140) if pattern_raw else None,
+                    "value_snippet": clean_snippet,
+                    "page_url": page_url,
+                    "direct": direct,
+                    "confidence": confidence,
+                    "seen_on_pages": 1,
+                }
+                ev_index[rule.name][ev_key] = ev_obj
+                ev_pages[rule.name][ev_key].add(page_url or root_url)
+                entry["evidence"].append(ev_obj)
 
         # Precompute lower-cased probe URLs that returned found=True
         found_probes = [p for p in probes if p.get("found")]
 
         for rule in self.rules.values():
-            # Tier 1: DNS records
+            # Tier 1: DNS records (with boundary check on verification tokens)
             if rule.dns and dns_records:
                 for rtype, pats in rule.dns.items():
                     for val in dns_records.get(rtype, []):
                         for pat in pats:
                             ok, ver, conf = _build_match_check(pat, val)
-                            if ok:
-                                record_match(rule, 1, f"dns:{rtype}", val, root_url, pat.raw, ver, conf)
+                            if not ok:
+                                continue
+                            if rtype == "TXT" and pat.regex is not None:
+                                m = pat.regex.search(val)
+                                if m and ("verification" in pat.raw.lower() or pat.raw.endswith("=")):
+                                    # Reject substring collisions like box-domain-verification inside dropbox-domain-verification
+                                    if m.start() > 0 and re.match(r"[A-Za-z0-9-]", val[m.start() - 1]):
+                                        continue
+                            sig_label = "dns:TXT (verification)" if (
+                                rtype == "TXT" and ("verification" in val.lower() or "verification" in pat.raw.lower())
+                            ) else f"dns:{rtype}"
+                            use_conf = min(conf, 70) if sig_label == "dns:TXT (verification)" else conf
+                            record_match(rule, 1, sig_label, val, root_url, pat.raw, ver, use_conf)
 
             # Tier 1: TLS certificate issuer
             if rule.cert_issuer and cert_issuer:
@@ -574,6 +685,34 @@ class RuleEngine:
                     ok, ver, conf = _build_match_check(pat, cert_issuer)
                     if ok:
                         record_match(rule, 1, "certIssuer", cert_issuer, root_url, pat.raw, ver, conf)
+
+            # Tier 2: Favicon MMH3 hash match (Shodan-compatible)
+            if rule.favicon_hashes and favicon_mmh3 is not None:
+                if int(favicon_mmh3) in rule.favicon_hashes:
+                    record_match(
+                        rule, 2, "favicon_mmh3", f"mmh3:{favicon_mmh3}", root_url,
+                        str(favicon_mmh3), None, 90,
+                    )
+
+            # Tier 2: CSP declared third-party domains
+            if csp_domains and (rule.network or rule.script_src or rule.iframe):
+                domain_pats = [*rule.network, *rule.script_src, *rule.iframe]
+                for csp_entry in csp_domains:
+                    csp_url = csp_entry.get("url") or csp_entry.get("domain") or ""
+                    if not csp_url:
+                        continue
+                    for pat in domain_pats:
+                        if pat.regex is None:
+                            continue
+                        ok, ver, conf = _build_match_check(pat, csp_url)
+                        if ok:
+                            matched_domains.add(_extract_base_host(csp_url))
+                            record_match(
+                                rule, 2, "csp_domain",
+                                f"{csp_entry.get('directive', 'csp')}: {csp_entry.get('domain', csp_url)}",
+                                root_url, pat.raw, ver, min(conf, 75),
+                            )
+                            break
 
             # Tier 2: robots.txt
             if rule.robots and robots_txt:
@@ -595,6 +734,24 @@ class RuleEngine:
                                 rule, 2, "probe", f"{path} (HTTP {pr.get('status_code')})",
                                 str(pr.get("url") or root_url), pat.raw, ver, min(conf, 75),
                             )
+
+            # Tier 3/5: JS Bundle content analysis (modern SPAs / Vite / Next.js)
+            if rule.bundle and js_bundles:
+                for bundle in js_bundles:
+                    b_url = str(bundle.get("url") or root_url)
+                    b_text = str(bundle.get("content") or "")
+                    if not b_text:
+                        continue
+                    for pat in rule.bundle:
+                        ok, ver, conf = _build_match_check(pat, b_text)
+                        if ok:
+                            m = pat.regex.search(b_text) if pat.regex else None
+                            record_match(
+                                rule, 3, "js_bundle",
+                                m.group(0) if m else pat.raw,
+                                b_url, pat.raw, ver, min(conf, 90),
+                            )
+                            break
 
             # Per-page signals (Tier 2 HTTP root + Tier 3 browser + Tier 4 crawled/cart pages)
             for page in pages:
@@ -730,27 +887,21 @@ class RuleEngine:
                                 record_match(rule, tier, "network", rurl, page_url, pat.raw, ver, conf)
                                 break
 
-                # JS globals (exact probed path, else base-global presence)
+                # JS globals: STRICT exact path match (NO base-key fallback to avoid
+                # sessionStorage / window.jQuery / window.grecaptcha false positives!).
                 if rule.js and js_globals:
                     for jpath, pats in rule.js.items():
-                        if jpath in js_globals:
-                            jval = js_globals[jpath]
-                            val_str = "" if isinstance(jval, bool) else str(jval)
-                            if not jval and jval is not True:
-                                continue
-                            for pat in pats:
-                                ok, ver, conf = _build_match_check(pat, val_str)
-                                if ok:
-                                    snippet = f"window.{jpath} = {val_str}" if val_str else f"window.{jpath}"
-                                    record_match(rule, tier, "js", snippet, page_url, pat.raw, ver, conf)
-                        else:
-                            # Top-level window keys are enumerated by Tier 3, so a
-                            # rule path like `jQuery.fn.jquery` can match `jQuery`.
-                            base = jpath.split(".")[0]
-                            if base in js_globals and js_globals[base]:
-                                for pat in pats:
-                                    if pat.regex is None and pat.raw == "":
-                                        record_match(rule, tier, "js", f"window.{base}", page_url, pat.raw, None, int(pat.confidence * 0.8))
+                        if jpath not in js_globals:
+                            continue
+                        jval = js_globals[jpath]
+                        val_str = "" if isinstance(jval, bool) else str(jval)
+                        if not jval and jval is not True:
+                            continue
+                        for pat in pats:
+                            ok, ver, conf = _build_match_check(pat, val_str)
+                            if ok:
+                                snippet = f"window.{jpath} = {val_str}" if val_str else f"window.{jpath}"
+                                record_match(rule, tier, "js", snippet, page_url, pat.raw, ver, conf)
 
                 # Inline scripts: match ONLY `scripts` patterns (never URL-oriented `scriptSrc`).
                 inline_scripts: list[str] = page.get("inline_scripts") or []
@@ -762,35 +913,64 @@ class RuleEngine:
                             m = pat.regex.search(joined_inline) if pat.regex else None
                             record_match(rule, tier, "script", m.group(0) if m else pat.raw, page_url, pat.raw, ver, conf)
 
-                # DOM selectors (elements collected by Tier 3, synthesised in tests)
+                # DOM selectors (strict attribute presence + JS DOM properties evaluation).
                 if rule.dom:
+                    dom_props_map: dict[str, dict[str, Any]] = page.get("dom_properties") or {}
                     for dom_rule in rule.dom:
+                        # Property-only Wappalyzer DOM rules (e.g. Preact body._component / __k)
+                        # MUST match real DOM properties evaluated in Playwright — never bare tags.
+                        if dom_rule.prop_patterns:
+                            prop_hits = dom_props_map.get(dom_rule.selector) or {}
+                            if not prop_hits:
+                                continue
+                            for pname, ppats in dom_rule.prop_patterns.items():
+                                if pname not in prop_hits:
+                                    continue
+                                pval = prop_hits[pname]
+                                pval_str = "" if isinstance(pval, bool) else str(pval)
+                                if not pval and pval is not True:
+                                    continue
+                                for pat in ppats:
+                                    ok, ver, conf = _build_match_check(pat, pval_str)
+                                    if ok:
+                                        record_match(
+                                            rule, tier, "dom",
+                                            f"{dom_rule.selector}.{pname}" + (f"={pval_str}" if pval_str else ""),
+                                            page_url, pat.raw or pname, ver, conf,
+                                        )
+                            continue
+
                         for el in _match_dom_selector(dom_rule.selector, page.get("dom_elements") or []):
                             attrs: dict[str, str] = {k.lower(): str(v) for k, v in (el.get("attrs") or {}).items()}
+                            if el.get("class"):
+                                attrs.setdefault("class", str(el.get("class")))
+                            if el.get("id"):
+                                attrs.setdefault("id", str(el.get("id")))
                             ok_all = True
                             snippet = dom_rule.selector
                             for aname, apats in dom_rule.attr_patterns.items():
-                                aval = attrs.get(aname, "")
-                                if aname == "class":
-                                    aval = str(el.get("class") or aval)
-                                if aname == "id":
-                                    aval = str(el.get("id") or aval)
+                                # Require the attribute to ACTUALLY exist before matching empty pattern "".
+                                if aname not in attrs:
+                                    ok_all = False
+                                    break
+                                aval = attrs[aname]
                                 if not any(_build_match_check(p, aval)[0] for p in apats):
                                     ok_all = False
                                     break
                                 snippet = f"{dom_rule.selector} [{aname}={aval[:60]}]"
                             if not ok_all:
                                 continue
-                            text_val = str(el.get("text") or "")
-                            for pat in dom_rule.text_patterns:
-                                if pat.regex is None and pat.raw == "":
-                                    continue
-                                ok, ver, conf = _build_match_check(pat, text_val)
-                                if not ok:
-                                    ok_all = False
-                                    break
-                                record_match(rule, tier, "dom", f"{dom_rule.selector}: {text_val[:80]}", page_url, pat.raw, ver, conf)
-                            if ok_all and not dom_rule.text_patterns:
+                            if dom_rule.text_patterns:
+                                text_val = str(el.get("text") or "")
+                                for pat in dom_rule.text_patterns:
+                                    if pat.regex is None and pat.raw == "":
+                                        continue
+                                    ok, ver, conf = _build_match_check(pat, text_val)
+                                    if not ok:
+                                        ok_all = False
+                                        break
+                                    record_match(rule, tier, "dom", f"{dom_rule.selector}: {text_val[:80]}", page_url, pat.raw, ver, conf)
+                            elif dom_rule.attr_patterns or dom_rule.has_exists:
                                 record_match(rule, tier, "dom", snippet, page_url, dom_rule.selector, None, dom_rule.presence_confidence)
 
                 # HTML body (bounded search slice for performance)
@@ -859,7 +1039,15 @@ class RuleEngine:
                     elif name not in detected[target_name]["implied_by"] and name != target_name:
                         detected[target_name]["implied_by"].append(name)
 
-        # Apply excludes
+        # Reclassify verification-only DNS TXT detections (e.g. Canva/Notion/HackerOne)
+        # into DNS / Hosting / Email so they don't clutter CMS/Frontend/CDN groups.
+        for item in detected.values():
+            evs = item.get("evidence") or []
+            if evs and all(e.get("signal_type") == "dns:TXT (verification)" for e in evs):
+                item["display_group"] = "DNS / Hosting / Email"
+                item["confidence"] = min(item["confidence"], 70)
+
+        # Apply excludes one more time after implies
         excluded: set[str] = set()
         for name in list(detected.keys()):
             rule = self.rules.get(name)
@@ -875,10 +1063,11 @@ class RuleEngine:
             key=lambda t: (DISPLAY_CATEGORIES.index(t["display_group"]) if t["display_group"] in DISPLAY_CATEGORIES else 99, -t["confidence"], t["name"].lower()),
         )
 
-        # Layer 3: Unknown / Unmatched Signals Discovery
+        # Layer 3: Unknown / Unmatched Signals Discovery (grouped by apex domain + auto-classified)
         unmatched = _discover_unmatched_signals(
             root_host=root_host,
             pages=pages,
+            csp_domains=csp_domains,
             matched_domains=matched_domains,
             matched_headers=matched_headers,
             matched_cookies=matched_cookies,
@@ -972,13 +1161,35 @@ def _is_same_site(host: str, root_host: str) -> bool:
     return False
 
 
+def _classify_unknown_domain(domain: str, sample_urls: list[str], resource_types: set[str]) -> str:
+    hay = (domain + " " + " ".join(sample_urls)).lower()
+    if any(k in hay for k in ("captcha", "challenge", "turnstile", "datadome", "perimeterx", "bot", "arkose", "geetest", "fingerprint", "kpsdk")):
+        return "Likely Anti-bot / CAPTCHA"
+    if any(k in hay for k in ("pay", "checkout", "billing", "stripe", "adyen", "klarna", "momo", "vnpay", "zalopay", "onepay", "card", "wallet")):
+        return "Likely Payment"
+    if any(k in hay for k in ("auth", "login", "oauth", "oidc", "sso", "identity", "cognito", "clerk", "okta", "keycloak")):
+        return "Likely Auth / Identity"
+    if any(k in hay for k in ("chat", "support", "intercom", "crisp", "zendesk", "freshchat", "helpdesk", "widget", "messenger", "tawk")):
+        return "Likely Chat / Support"
+    if any(k in hay for k in ("analytic", "telemetry", "metrics", "pixel", "track", "collect", "beacon", "gtag", "stats", "rum", "sentry", "datadog", "posthog", "mixpanel", "clarity", "hotjar", "ads", "doubleclick")):
+        return "Likely Analytics / Ads"
+    if any(k in hay for k in ("cdn", "static", "assets", "media", "img", "image", "cloudfront", "akamai", "fastly", "edge", "fonts")):
+        return "Likely CDN / Assets"
+    if "iframe" in resource_types:
+        return "Embedded Frame / Widget"
+    return "Unknown"
+
+
 def _discover_unmatched_signals(
     root_host: str,
     pages: list[dict[str, Any]],
+    csp_domains: list[dict[str, str]],
     matched_domains: set[str],
     matched_headers: set[str],
     matched_cookies: set[str],
 ) -> dict[str, Any]:
+    from app.scanner.tier1_network import extract_apex_domain
+
     domain_stats: dict[str, dict[str, Any]] = {}
     interesting_headers: dict[str, dict[str, str]] = {}
     interesting_cookies: dict[str, dict[str, Any]] = {}
@@ -989,19 +1200,27 @@ def _discover_unmatched_signals(
             return
         if host in matched_domains:
             return
-        # Check subdomain suffix against matched domains
         if any(md and (host.endswith("." + md) or md.endswith("." + host)) for md in matched_domains):
             return
+        apex = extract_apex_domain(host)
         entry = domain_stats.setdefault(
-            host,
-            {"domain": host, "resource_types": set(), "request_count": 0, "sample_urls": [], "pages_seen": set()},
+            apex,
+            {
+                "domain": apex,
+                "subdomains": set(),
+                "resource_types": set(),
+                "request_count": 0,
+                "sample_urls": [],
+                "pages_seen": set(),
+            },
         )
+        entry["subdomains"].add(host)
         entry["request_count"] += 1
         entry["resource_types"].add(resource_type or "other")
         if page_url:
             entry["pages_seen"].add(page_url)
         clean_url = sanitize_text(url, 220)
-        if clean_url and clean_url not in entry["sample_urls"] and len(entry["sample_urls"]) < 3:
+        if clean_url and clean_url not in entry["sample_urls"] and len(entry["sample_urls"]) < 4:
             entry["sample_urls"].append(clean_url)
 
     for page in pages:
@@ -1039,13 +1258,22 @@ def _discover_unmatched_signals(
                     },
                 )
 
+    for csp in csp_domains or []:
+        dom = str(csp.get("domain") or "")
+        if dom:
+            add_domain(f"https://{dom}/", f"csp:{csp.get('directive', 'src')}", "")
+
     unmatched_domains = [
         {
             "domain": d["domain"],
+            "subdomains": sorted(d["subdomains"])[:10],
             "resource_types": sorted(d["resource_types"]),
             "request_count": d["request_count"],
             "sample_urls": d["sample_urls"],
             "pages_seen": sorted(d["pages_seen"])[:5],
+            "probable_category": _classify_unknown_domain(
+                d["domain"], d["sample_urls"], d["resource_types"]
+            ),
         }
         for d in sorted(domain_stats.values(), key=lambda x: (-x["request_count"], x["domain"]))[:80]
     ]

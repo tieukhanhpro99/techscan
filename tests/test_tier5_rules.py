@@ -76,11 +76,12 @@ def test_rule_engine_multilayer_and_unknown_discovery():
     assert by_name["Google Workspace"]["display_group"] == "DNS / Hosting / Email"
     assert by_name["SendGrid"]["display_group"] == "DNS / Hosting / Email"
 
-    # Layer 3: Unknown / Unmatched SDK discovery
+    # Layer 3: Unknown / Unmatched SDK discovery (grouped by apex domain!)
     unknown_domains = {d["domain"] for d in unmatched["unmatched_third_party_domains"]}
-    assert "cdn.unknown-sdk.io" in unknown_domains
-    assert "api.unknown-sdk.io" in unknown_domains
-    assert "js.stripe.com" not in unknown_domains
+    assert "unknown-sdk.io" in unknown_domains
+    unknown_entry = next(d for d in unmatched["unmatched_third_party_domains"] if d["domain"] == "unknown-sdk.io")
+    assert set(unknown_entry["subdomains"]) == {"cdn.unknown-sdk.io", "api.unknown-sdk.io"}
+    assert "stripe.com" not in unknown_domains
 
     unknown_headers = {h["name"] for h in unmatched["interesting_headers"]}
     assert "x-custom-vendor" in unknown_headers
@@ -143,3 +144,123 @@ def test_rule_engine_cookie_privacy_invalid_regex_script_separation_and_dom(tmp_
     # Comma-separated specific selector still works.
     els = [{"tag": "div", "id": "", "class": "my-widget", "attrs": {}}]
     assert len(_match_dom_selector("span.missing, div.my-widget", els)) == 1
+
+
+def test_netflix_recaptcha_enterprise_and_false_positive_regression():
+    """Verify real-world false positives discovered on VPS scans are eliminated."""
+    engine = RuleEngine()
+    engine.load(Path("data/rules"))
+
+    # Add synthetic community rules reproducing Preact, SvelteKit, shadcn-svelte, Box, reCAPTCHA
+    engine.rules["reCAPTCHA"] = engine.rules["reCAPTCHA"] if "reCAPTCHA" in engine.rules else engine.rules["Google reCAPTCHA v2"]
+    import json, tempfile
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        (tmp / "community").mkdir()
+        (tmp / "custom").mkdir()
+        (tmp / "community" / "comm.json").write_text(
+            json.dumps({
+                "Preact": {"cats": [12], "dom": {"body": {"properties": {"_component": ""}}}},
+                "SvelteKit": {"cats": [12], "dom": {"a,body": {"attributes": {"sveltekit:prefetch": ""}}}},
+                "shadcn-svelte": {"cats": [66], "js": {"sessionStorage.mode-watcher-mode": ""}},
+                "reCAPTCHA": {"cats": [16], "scriptSrc": ["/recaptcha/(?:api|enterprise)\\.js"]},
+                "Box": {"cats": [19], "dns": {"TXT": "box-domain-verification="}},
+                "Canva": {"cats": [1], "dns": {"TXT": "canva-site-verification="}},
+                "Amazon Web Services": {"cats": [62], "dns": {"NS": "awsdns"}},
+                "Facebook Pixel": {"cats": [10], "scriptSrc": ["connect\\.facebook\\.net/.*/fbevents\\.js"]},
+            }),
+            encoding="utf-8",
+        )
+        import shutil
+        shutil.copy(Path("data/rules/custom/overlay.json"), tmp / "custom" / "overlay.json")
+        e = RuleEngine()
+        e.load(tmp)
+
+        techs, unmatched = e.analyze({
+            "root_url": "https://www.netflix.com/",
+            "dns_records": {
+                "NS": ["ns-1.awsdns-43.org"],
+                "TXT": [
+                    "dropbox-domain-verification=htwo11xk2yl1",
+                    "canva-site-verification=DW6T",
+                ],
+            },
+            "csp_domains": [
+                {"directive": "script-src", "domain": "pay.vnpay.vn", "url": "https://pay.vnpay.vn/"}
+            ],
+            "favicon_mmh3": 1198047028,
+            "js_bundles": [
+                {"url": "https://www.netflix.com/assets/app.js", "content": "import { QueryClientProvider } from '@tanstack/react-query';"}
+            ],
+            "pages": [
+                {
+                    "url": "https://www.netflix.com/",
+                    "tier": 3,
+                    "headers": {
+                        "x-request-id": "8940ee5d-357c-49f3-b15b-485777ef3a19",
+                    },
+                    "cookies": [{"name": "XSRF-TOKEN"}, {"name": "JSESSIONID"}],
+                    "html": "<html><body><p>g-function g-brackets g-together</p></body></html>",
+                    "script_srcs": [
+                        "https://www.google.com/recaptcha/enterprise.js?render=6LdqW_EqAAAAAO87",
+                        "https://connect.facebook.net/en_US/fbevents.js",
+                    ],
+                    "network_requests": [
+                        {"url": "https://www.google.com/recaptcha/enterprise/anchor?ar=1", "resource_type": "document"},
+                        {"url": "https://pay.mysterypay.vn/sdk.js", "resource_type": "script"},
+                    ],
+                    "dom_elements": [
+                        {"tag": "body", "id": "", "class": "", "attrs": {}},
+                        {"tag": "a", "id": "", "class": "", "attrs": {"href": "/login"}},
+                    ],
+                    "dom_properties": {},
+                    "js_globals": {
+                        "sessionStorage": True,
+                        "grecaptcha.render": True,
+                        "grecaptcha.execute": True,
+                        "grecaptcha.enterprise": True,
+                    },
+                },
+                {
+                    "url": "https://www.netflix.com/login",
+                    "tier": 4,
+                    "headers": {"x-request-id": "8940ee5d-357c-49f3-b15b-485777ef3a19"},
+                    "network_requests": [],
+                },
+            ],
+        })
+        names = {t["name"] for t in techs}
+        by_name = {t["name"]: t for t in techs}
+
+        # Exact reCAPTCHA disambiguation: ONLY Enterprise!
+        assert "Google reCAPTCHA Enterprise" in names
+        assert "Google reCAPTCHA v2" not in names
+        assert "Google reCAPTCHA v3" not in names
+        assert "reCAPTCHA" not in names
+
+        # Eliminated false positives
+        assert "Preact" not in names
+        assert "SvelteKit" not in names
+        assert "shadcn-svelte" not in names
+        assert "Google Analytics 4" not in names
+        assert "Ruby on Rails" not in names
+        assert "Laravel" not in names
+        assert "Spring" not in names
+        assert "Box" not in names
+        assert "Facebook Pixel" not in names
+        assert "Amazon Web Services" not in names
+
+        # Canva verification-only reclassified to DNS / Hosting / Email with capped confidence
+        assert by_name["Canva"]["display_group"] == "DNS / Hosting / Email"
+        assert by_name["Canva"]["confidence"] <= 70
+
+        # New smart recon signals work!
+        assert "VNPay" in names  # from CSP domain
+        assert "WordPress" in names  # from favicon_mmh3
+        assert "TanStack Query" in names  # from JS bundle
+        assert "Meta Pixel" in names
+        assert "AWS" in names
+
+        # Unknown domain auto-classification
+        unk = next(d for d in unmatched["unmatched_third_party_domains"] if d["domain"] == "mysterypay.vn")
+        assert unk["probable_category"] == "Likely Payment"

@@ -38,6 +38,9 @@ READONLY_PROBES: tuple[str, ...] = (
     "/login",
     "/register",
     "/graphql",
+    "/.well-known/apple-developer-merchantid-domain-association",
+    "/.well-known/openid-configuration",
+    "/manifest.json",
 )
 
 MAX_REDIRECTS = 10
@@ -210,6 +213,49 @@ def parse_cookies_from_headers(
                 entry["value"] = sanitize_text(morsel.value or "", 80)
             cookies.append(entry)
     return cookies
+
+
+def extract_csp_domains(csp_header: str) -> list[dict[str, str]]:
+    """Extract declared external hostnames from Content-Security-Policy directives."""
+    if not csp_header:
+        return []
+    interesting = {"script-src", "script-src-elem", "frame-src", "child-src", "connect-src", "img-src", "default-src"}
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, str]] = []
+    for raw_dir in csp_header.split(";"):
+        parts = raw_dir.strip().split()
+        if len(parts) < 2:
+            continue
+        directive = parts[0].lower()
+        if directive not in interesting:
+            continue
+        for token in parts[1:]:
+            tok = token.strip().strip("'\"")
+            if not tok or tok in {"self", "none", "unsafe-inline", "unsafe-eval", "data:", "blob:", "https:", "http:", "wss:", "*"}:
+                continue
+            if tok.startswith(("nonce-", "sha256-", "sha384-", "sha512-", "strict-dynamic")):
+                continue
+            candidate = tok
+            if candidate.startswith("*."):
+                candidate = candidate[2:]
+            if "://" not in candidate:
+                candidate = f"https://{candidate}"
+            try:
+                host = (urlparse(candidate).hostname or "").lower().strip(".")
+                if host.startswith("*."):
+                    host = host[2:]
+            except Exception:
+                continue
+            if not host or "." not in host:
+                continue
+            key = (directive, host)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"directive": directive, "domain": host, "url": f"https://{host}/"})
+            if len(out) >= 120:
+                return out
+    return out
 
 
 def _extract_samesite(raw: str) -> str | None:
@@ -447,6 +493,13 @@ async def _run_probe(
                 found = resp.status_code in {200, 400, 405} and any(
                     k in low_body for k in ("graphql", '"errors"', '"data"')
                 )
+            elif path == "/.well-known/apple-developer-merchantid-domain-association":
+                # Apple Pay domain association is a hex-encoded payload (no HTML).
+                found = resp.status_code == 200 and "html" not in ct.lower() and len(body) >= 32
+            elif path == "/.well-known/openid-configuration":
+                found = resp.status_code == 200 and (is_json_ct or '"issuer"' in low_body)
+            elif path == "/manifest.json":
+                found = resp.status_code == 200 and (is_json_ct or '"start_url"' in low_body or '"short_name"' in low_body)
             else:  # /cart /checkout /login /register
                 found = resp.status_code in {200, 301, 302, 307, 308, 401, 403} and (
                     resp.status_code != 200 or not _looks_like_spa_shell(body, ct)
@@ -510,6 +563,9 @@ async def run_tier2(
         "sitemap_xml": {"found": False, "url_count": 0, "urls": []},
         "security_txt": {"found": False},
         "favicon": {"found": False},
+        "csp_domains": [],
+        "manifest": {"found": False},
+        "oidc_config": None,
         "probes": [],
     }
 
@@ -546,6 +602,8 @@ async def run_tier2(
                 {k: v for k, v in c.items() if k != "value"} for c in _cookies_all
             ]
             result["security_headers"] = analyze_security_headers(headers_dict)
+            csp_val = headers_dict.get("content-security-policy", "") or headers_dict.get("content-security-policy-report-only", "")
+            result["csp_domains"] = extract_csp_domains(csp_val)
             content_type = headers_dict.get("content-type", "").lower()
             if "html" in content_type or "xml" in content_type or not content_type or body.lstrip().startswith(b"<"):
                 html_text = body.decode(resp.encoding or "utf-8", errors="replace")
@@ -641,6 +699,31 @@ async def run_tier2(
         try:
             probes = await asyncio.wait_for(asyncio.gather(*probe_tasks), timeout=12.0)
             result["probes"] = list(probes)
+            for pr in result["probes"]:
+                if pr.get("path") == "/.well-known/openid-configuration" and pr.get("found") and pr.get("snippet"):
+                    try:
+                        import json as _json
+                        oidc = _json.loads(pr["snippet"])
+                        if isinstance(oidc, dict) and oidc.get("issuer"):
+                            result["oidc_config"] = {"issuer": sanitize_text(str(oidc["issuer"]), 200)}
+                    except Exception:
+                        m = re.search(r'"issuer"\s*:\s*"([^"]+)"', str(pr["snippet"]))
+                        if m:
+                            result["oidc_config"] = {"issuer": sanitize_text(m.group(1), 200)}
+                elif pr.get("path") == "/manifest.json" and pr.get("found") and pr.get("snippet"):
+                    try:
+                        import json as _json
+                        man = _json.loads(pr["snippet"])
+                        if isinstance(man, dict):
+                            result["manifest"] = {
+                                "found": True,
+                                "name": sanitize_text(str(man.get("name") or ""), 120) or None,
+                                "short_name": sanitize_text(str(man.get("short_name") or ""), 60) or None,
+                                "display": sanitize_text(str(man.get("display") or ""), 40) or None,
+                                "start_url": sanitize_text(str(man.get("start_url") or ""), 200) or None,
+                            }
+                    except Exception:
+                        result["manifest"] = {"found": True}
         except Exception as exc:
             errors["tier2_probes"] = sanitize_text(str(exc), 200)
 
