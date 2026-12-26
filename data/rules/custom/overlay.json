@@ -1,0 +1,980 @@
+{
+  "WordPress": {
+    "categories": ["CMS & E-commerce"],
+    "headers": {
+      "X-Redirect-By": "WordPress",
+      "Link": "api\\.w\\.org"
+    },
+    "meta": { "generator": "^WordPress(?:\\s+([\\d.]+))?\\;version:\\1" },
+    "html": ["/wp-content/", "/wp-includes/"],
+    "scriptSrc": ["/wp-content/(?:plugins|themes)/", "/wp-includes/js/"],
+    "cookies": { "wordpress_logged_in_": "", "wp-settings-": "", "wordpress_test_cookie": "" },
+    "robots": ["/wp-admin/"],
+    "probe": ["/wp-json/", "/wp-login.php", "/xmlrpc.php"],
+    "dom": {
+      "body.wp-embedded-content, body[class*='wp-']": "",
+      "link#wp-block-library-css": "",
+      "script[src*='/wp-includes/js/']": ""
+    },
+    "implies": ["PHP"]
+  },
+  "WooCommerce": {
+    "categories": ["CMS & E-commerce"],
+    "meta": { "generator": "^WooCommerce(?:\\s+([\\d.]+))?\\;version:\\1" },
+    "html": ["woocommerce", "add_to_cart_button", "wc-block-"],
+    "scriptSrc": ["/plugins/woocommerce/", "woocommerce(?:\\.min)?\\.js"],
+    "cookies": { "woocommerce_cart_hash": "", "woocommerce_items_in_cart": "", "wp_woocommerce_session_": "" },
+    "js": { "wc_add_to_cart_params": "", "woocommerce_params": "" },
+    "implies": ["WordPress", "PHP"]
+  },
+  "Shopify": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-ShopId": "", "X-Shopify-Stage": "", "Powered-By": "Shopify", "X-Sorting-Hat-ShopId": "" },
+    "cookies": { "_shopify_y": "", "_shopify_s": "", "cart_sig": "", "_shopify_sa_p": "" },
+    "scriptSrc": ["cdn\\.shopify\\.com", "shopifycdn\\.net"],
+    "network": ["cdn\\.shopify\\.com", "monorail-edge\\.shopifysvc\\.com", "/cart/add\\.js"],
+    "js": { "Shopify.theme": "", "Shopify.shop": "" },
+    "dns": { "CNAME": "myshopify\\.com" },
+    "probe": ["/meta.json"]
+  },
+  "Magento / Adobe Commerce": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-Magento-Vary": "", "X-Magento-Cache-Control": "", "X-Magento-Tags": "" },
+    "cookies": { "mage-cache-sessid": "", "mage-messages": "", "form_key": "" },
+    "html": ["/static/version", "text/x-magento-init", "Magento_Ui/"],
+    "scriptSrc": ["/static/frontend/", "mage/requirejs"],
+    "js": { "Mage": "", "require.s.contexts._.config.baseUrl": "static/frontend" },
+    "implies": ["PHP"]
+  },
+  "OpenCart": {
+    "categories": ["CMS & E-commerce"],
+    "cookies": { "OCSESSID": "" },
+    "html": ["index\\.php\\?route=common/", "catalog/view/theme/"],
+    "scriptSrc": ["catalog/view/javascript/"],
+    "implies": ["PHP"]
+  },
+  "PrestaShop": {
+    "categories": ["CMS & E-commerce"],
+    "meta": { "generator": "PrestaShop" },
+    "cookies": { "PrestaShop-": "" },
+    "js": { "prestashop": "" },
+    "html": ["themes/classic/assets/"],
+    "implies": ["PHP"]
+  },
+  "Haravan": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-Haravan-Request-Id": "", "Server": "Haravan" },
+    "cookies": { "_haravan_": "", "haravan_cart": "" },
+    "scriptSrc": ["theme\\.hstatic\\.net", "hstatic\\.net/", "haravan\\.com"],
+    "network": ["hstatic\\.net", "haravan\\.com", "onapp\\.haravan\\.com"],
+    "html": ["theme\\.hstatic\\.net", "Haravan\\.shop"],
+    "js": { "Haravan": "", "Haravan.shop": "" },
+    "dns": { "CNAME": "haravan\\.com|hstatic\\.net" }
+  },
+  "Sapo": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-Sapo-Request-Id": "", "X-Bizweb-Request-Id": "" },
+    "scriptSrc": ["bizweb\\.dktcdn\\.net", "sapo\\.vn", "mysapo\\.net"],
+    "network": ["bizweb\\.dktcdn\\.net", "mysapo\\.net", "sapo\\.vn"],
+    "html": ["bizweb\\.dktcdn\\.net", "Bizweb\\.store"],
+    "js": { "Bizweb": "", "Sapo": "" },
+    "dns": { "CNAME": "mysapo\\.net|bizweb\\.vn" }
+  },
+  "Nhanh.vn": {
+    "categories": ["CMS & E-commerce"],
+    "scriptSrc": ["static\\.nhanh\\.vn", "cdn\\.nhanh\\.vn", "pos\\.nvncdn\\.com"],
+    "network": ["nhanh\\.vn", "nvncdn\\.com"],
+    "html": ["nhanh\\.vn", "nvncdn\\.com"],
+    "dns": { "CNAME": "nhanh\\.vn" }
+  },
+  "Wix": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-Wix-Request-Id": "", "X-Wix-Published-Version": "" },
+    "meta": { "generator": "Wix\\.com" },
+    "scriptSrc": ["static\\.parastorage\\.com", "static\\.wixstatic\\.com"],
+    "js": { "wixBiSession": "" }
+  },
+  "Webflow": {
+    "categories": ["CMS & E-commerce"],
+    "meta": { "generator": "Webflow" },
+    "html": ["data-wf-site=", "data-wf-page="],
+    "scriptSrc": ["website-files\\.com", "webflow\\.js"],
+    "js": { "Webflow": "" }
+  },
+  "Squarespace": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "Server": "Squarespace", "X-ContextId": "" },
+    "scriptSrc": ["static1\\.squarespace\\.com", "assets\\.squarespace\\.com"],
+    "js": { "Static.SQUARESPACE_CONTEXT": "" }
+  },
+  "Drupal": {
+    "categories": ["CMS & E-commerce"],
+    "meta": { "generator": "Drupal(?:\\s+([\\d.]+))?\\;version:\\1" },
+    "headers": { "X-Generator": "Drupal(?:\\s+([\\d.]+))?\\;version:\\1", "X-Drupal-Cache": "" },
+    "scriptSrc": ["/sites/default/files/", "/core/misc/drupal\\.js"],
+    "js": { "Drupal.settings": "", "drupalSettings": "" },
+    "implies": ["PHP"]
+  },
+  "Joomla": {
+    "categories": ["CMS & E-commerce"],
+    "meta": { "generator": "Joomla!?(?:\\s+([\\d.]+))?\\;version:\\1" },
+    "html": ["/media/jui/", "/media/system/js/"],
+    "js": { "Joomla": "" },
+    "implies": ["PHP"]
+  },
+  "Ghost": {
+    "categories": ["CMS & E-commerce"],
+    "meta": { "generator": "Ghost(?:\\s+([\\d.]+))?\\;version:\\1" },
+    "headers": { "X-Ghost-Cache-Status": "" },
+    "html": ["/content/images/", "ghost-sdk"],
+    "implies": ["Node.js"]
+  },
+  "Strapi": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-Powered-By": "Strapi" },
+    "html": ["strapi-admin", "/uploads/"],
+    "implies": ["Node.js"]
+  },
+  "Directus": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-Powered-By": "Directus" },
+    "cookies": { "directus_session_token": "" },
+    "implies": ["Node.js"]
+  },
+
+  "React": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["react(?:-dom)?(?:\\.production\\.min)?\\.js", "unpkg\\.com/react@([\\d.]+)\\;version:\\1"],
+    "html": ["data-reactroot", "data-reactid", "__reactFiber\\$", "__reactContainer\\$"],
+    "js": { "React.version": "^([\\d.]+)$\\;version:\\1", "__REACT_DEVTOOLS_GLOBAL_HOOK__": "" }
+  },
+  "Next.js": {
+    "categories": ["Frontend"],
+    "headers": { "X-Powered-By": "Next\\.js(?:\\s+([\\d.]+))?\\;version:\\1", "X-Nextjs-Cache": "", "X-Nextjs-Matched-Path": "" },
+    "scriptSrc": ["/_next/static/"],
+    "html": ["__NEXT_DATA__", "id=\"__next\""],
+    "js": { "__NEXT_DATA__": "", "next.version": "^([\\d.]+)$\\;version:\\1" },
+    "implies": ["React", "Node.js"]
+  },
+  "Vue.js": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["vue(?:\\.runtime)?(?:\\.min|\\.global)?\\.js", "vue@([\\d.]+)\\;version:\\1"],
+    "html": ["data-v-[a-f0-9]{6,8}", "data-server-rendered=\"true\""],
+    "js": { "Vue.version": "^([\\d.]+)$\\;version:\\1", "__VUE__": "" }
+  },
+  "Nuxt.js": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["/_nuxt/"],
+    "html": ["id=\"__nuxt\"", "__NUXT__", "data-n-head"],
+    "js": { "__NUXT__": "", "$nuxt": "" },
+    "implies": ["Vue.js"]
+  },
+  "Angular": {
+    "categories": ["Frontend"],
+    "html": ["ng-version=\"([\\d.]+)\"\\;version:\\1", "<app-root"],
+    "scriptSrc": ["zone\\.js", "runtime\\.[a-f0-9]+\\.js"],
+    "js": { "ng.probe": "", "getAllAngularRootElements": "" }
+  },
+  "Svelte": {
+    "categories": ["Frontend"],
+    "html": ["svelte-[a-z0-9]{6,8}"],
+    "js": { "__svelte": "" }
+  },
+  "SvelteKit": {
+    "categories": ["Frontend"],
+    "html": ["__sveltekit_", "data-sveltekit-"],
+    "scriptSrc": ["/_app/immutable/"],
+    "js": { "__sveltekit": "" },
+    "implies": ["Svelte"]
+  },
+  "Astro": {
+    "categories": ["Frontend"],
+    "meta": { "generator": "^Astro\\s*v?([\\d.]+)?\\;version:\\1" },
+    "html": ["<astro-island", "data-astro-cid-", "/_astro/"],
+    "scriptSrc": ["/_astro/"]
+  },
+  "Remix": {
+    "categories": ["Frontend"],
+    "html": ["__remixContext", "__remixManifest"],
+    "js": { "__remixContext": "", "__remixRouteModules": "" },
+    "implies": ["React"]
+  },
+  "jQuery": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["jquery(?:-([\\d.]+))?(?:\\.min)?\\.js\\;version:\\1"],
+    "js": { "jQuery.fn.jquery": "^([\\d.]+)$\\;version:\\1" }
+  },
+  "Alpine.js": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["alpinejs", "cdn\\.jsdelivr\\.net/npm/alpinejs@([\\d.]+)\\;version:\\1"],
+    "html": ["x-data=", "x-init=", "x-cloak"],
+    "js": { "Alpine.version": "^([\\d.]+)$\\;version:\\1" }
+  },
+  "HTMX": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["htmx\\.org", "htmx(?:\\.min)?\\.js"],
+    "html": ["hx-get=", "hx-post=", "hx-swap="],
+    "js": { "htmx.version": "^([\\d.]+)$\\;version:\\1" }
+  },
+  "Tailwind CSS": {
+    "categories": ["Frontend"],
+    "css": ["tailwindcss", "tailwind(?:\\.min)?\\.css"],
+    "html": ["--tw-ring-offset-shadow", "--tw-translate-x", "tailwind"]
+  },
+  "Bootstrap": {
+    "categories": ["Frontend"],
+    "css": ["bootstrap(?:\\.min)?\\.css", "bootstrap@([\\d.]+)\\;version:\\1"],
+    "scriptSrc": ["bootstrap(?:\\.bundle)?(?:\\.min)?\\.js"],
+    "js": { "bootstrap.Modal": "" }
+  },
+  "Material UI": {
+    "categories": ["Frontend"],
+    "html": ["MuiBox-root", "MuiButton-root", "MuiTypography-root"],
+    "css": ["MuiButton-root", "mui-"],
+    "implies": ["React"]
+  },
+  "Vite": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["/@vite/client", "/assets/index-[A-Za-z0-9_-]{8}\\.js"],
+    "html": ["/@vite/client", "__vite__mapDeps"]
+  },
+  "Webpack": {
+    "categories": ["Frontend"],
+    "html": ["__webpack_require__", "webpackChunk"],
+    "js": { "webpackJsonp": "", "webpackChunk": "" }
+  },
+  "Turbopack": {
+    "categories": ["Frontend"],
+    "scriptSrc": ["_next/static/chunks/turbopack", "\\[turbopack\\]"],
+    "html": ["__turbopack_load__", "TURBOPACK"]
+  },
+
+  "PHP": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Powered-By": "PHP/?([\\d.]+)?\\;version:\\1", "Server": "PHP/?([\\d.]+)?\\;version:\\1" },
+    "cookies": { "PHPSESSID": "" }
+  },
+  "Laravel": {
+    "categories": ["Backend & Server"],
+    "cookies": { "laravel_session": "", "XSRF-TOKEN": "" },
+    "html": ["name=\"csrf-token\"", "window\\.Laravel"],
+    "implies": ["PHP"]
+  },
+  "Symfony": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Debug-Token": "", "X-Debug-Token-Link": "" },
+    "cookies": { "sf_redirect": "" },
+    "implies": ["PHP"]
+  },
+  "Node.js": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Powered-By": "Node\\.js" }
+  },
+  "Express": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Powered-By": "^Express$" },
+    "implies": ["Node.js"]
+  },
+  "NestJS": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Powered-By": "NestJS" },
+    "implies": ["Node.js"]
+  },
+  "Python": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "Python/?([\\d.]+)?\\;version:\\1" }
+  },
+  "Django": {
+    "categories": ["Backend & Server"],
+    "cookies": { "csrftoken": "", "sessionid": "" },
+    "html": ["csrfmiddlewaretoken"],
+    "implies": ["Python"]
+  },
+  "FastAPI": {
+    "categories": ["Backend & Server"],
+    "html": ["swagger-ui", "/openapi\\.json"],
+    "headers": { "Server": "uvicorn" },
+    "implies": ["Python"]
+  },
+  "Flask": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "Werkzeug/?([\\d.]+)?\\;version:\\1" },
+    "implies": ["Python"]
+  },
+  "Go": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Powered-By": "Go|Gin|Fiber|Echo" }
+  },
+  "Ruby on Rails": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-Runtime": "", "X-Request-Id": "" },
+    "meta": { "csrf-param": "^authenticity_token$" },
+    "cookies": { "_session_id": "" }
+  },
+  "ASP.NET": {
+    "categories": ["Backend & Server"],
+    "headers": { "X-AspNet-Version": "([\\d.]+)\\;version:\\1", "X-AspNetMvc-Version": "([\\d.]+)\\;version:\\1", "X-Powered-By": "ASP\\.NET" },
+    "cookies": { "ASP.NET_SessionId": "", ".AspNetCore.Antiforgery": "" },
+    "html": ["__VIEWSTATE", "__EVENTVALIDATION"]
+  },
+  "Java / Spring": {
+    "categories": ["Backend & Server"],
+    "cookies": { "JSESSIONID": "" },
+    "headers": { "X-Application-Context": "", "Server": "Jetty|Tomcat|GlassFish|WildFly" },
+    "implies": ["Java", "Spring"]
+  },
+  "Java": {
+    "categories": ["Backend & Server"],
+    "cookies": { "JSESSIONID": "" },
+    "headers": { "X-Application-Context": "", "Server": "Jetty|Tomcat|GlassFish|WildFly|Undertow" },
+    "html": ["java\\.lang\\.|javax\\.servlet|org\\.springframework|com\\.zaxxer\\.hikari"]
+  },
+  "Spring": {
+    "categories": ["Backend & Server"],
+    "cookies": { "JSESSIONID": "" },
+    "headers": { "X-Application-Context": "" },
+    "html": ["org\\.springframework|Spring WebFlux|Spring Boot|Whitelabel Error Page"],
+    "implies": ["Java"]
+  },
+  "MySQL": {
+    "categories": ["Backend & Server", "Databases"],
+    "html": ["mysql_connect\\(|mysqli?_connect|PDOException.*mysql|mysqlnd|MariaDB server|Access denied for user '[^']*'@'[^']*' \\(using password"],
+    "implies": ["PHP"]
+  },
+  "MariaDB": {
+    "categories": ["Backend & Server", "Databases"],
+    "html": ["MariaDB server", "mariadb\\.org|org\\.mariadb"],
+    "implies": ["MySQL"]
+  },
+  "PostgreSQL": {
+    "categories": ["Backend & Server", "Databases"],
+    "html": ["PostgreSQL.*error|pg_query\\(|psycopg2|FATAL:.*password authentication failed|connection to server .* failed"]
+  },
+  "Redis": {
+    "categories": ["Backend & Server", "Databases"],
+    "html": ["Redis::(ConnectionException|connect)|Predis\\\\|phpredis|redis\\.errors\\.ConnectionError"]
+  },
+  "MongoDB": {
+    "categories": ["Backend & Server", "Databases"],
+    "html": ["MongoDB\\\\\\\\|MongoClient|mongodb\\.errors|mongoose\\.ServerSelectionError"]
+  },
+  "Nginx": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "nginx(?:/([\\d.]+))?\\;version:\\1" }
+  },
+  "Apache": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "Apache(?:/([\\d.]+))?\\;version:\\1" }
+  },
+  "LiteSpeed": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "LiteSpeed", "X-LiteSpeed-Cache": "", "X-Turbo-Charged-By": "LiteSpeed" }
+  },
+  "OpenResty": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "openresty(?:/([\\d.]+))?\\;version:\\1" },
+    "implies": ["Nginx"]
+  },
+  "Caddy": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "^Caddy$" }
+  },
+  "Gunicorn": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "gunicorn(?:/([\\d.]+))?\\;version:\\1" },
+    "implies": ["Python"]
+  },
+  "Uvicorn": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "uvicorn" },
+    "implies": ["Python"]
+  },
+  "IIS": {
+    "categories": ["Backend & Server"],
+    "headers": { "Server": "Microsoft-IIS(?:/([\\d.]+))?\\;version:\\1" }
+  },
+
+  "Cloudflare": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Server": "^cloudflare$", "CF-RAY": "", "CF-Cache-Status": "", "cf-mitigated": "" },
+    "cookies": { "__cf_bm": "", "cf_clearance": "", "__cfduid": "" },
+    "dns": { "NS": "cloudflare\\.com" },
+    "certIssuer": ["Cloudflare"]
+  },
+  "Akamai": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Server": "AkamaiGHost", "X-Akamai-Transformed": "", "X-Check-Cacheable": "" },
+    "cookies": { "_abck": "", "bm_sz": "", "ak_bmsc": "" },
+    "dns": { "CNAME": "akamai(?:edge|zed)?\\.net" }
+  },
+  "Fastly": {
+    "categories": ["CDN / WAF"],
+    "headers": { "X-Fastly-Request-ID": "", "Fastly-Debug-Digest": "", "X-Served-By": "cache-" },
+    "dns": { "CNAME": "fastly\\.net" }
+  },
+  "AWS CloudFront": {
+    "categories": ["CDN / WAF"],
+    "headers": { "X-Amz-Cf-Id": "", "X-Amz-Cf-Pop": "", "Via": "cloudfront\\.net" },
+    "dns": { "CNAME": "cloudfront\\.net" },
+    "implies": ["AWS"]
+  },
+  "AWS WAF": {
+    "categories": ["CDN / WAF"],
+    "headers": { "x-amzn-waf-action": "", "Server": "awselb" },
+    "cookies": { "aws-waf-token": "" },
+    "scriptSrc": ["token\\.awswaf\\.com"],
+    "network": ["token\\.awswaf\\.com", "awswaf\\.com"],
+    "implies": ["AWS"]
+  },
+  "Azure Front Door": {
+    "categories": ["CDN / WAF"],
+    "headers": { "X-Azure-Ref": "", "X-FD-HealthProbe": "" },
+    "dns": { "CNAME": "azurefd\\.net|azureedge\\.net" },
+    "implies": ["Microsoft Azure"]
+  },
+  "Google Cloud Armor": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Via": "1\\.1 google", "Server": "ESF" },
+    "implies": ["Google Cloud"]
+  },
+  "Sucuri": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Server": "Sucuri/Cloudproxy", "X-Sucuri-ID": "", "X-Sucuri-Cache": "" },
+    "cookies": { "sucuri_cloudproxy_uuid_": "" },
+    "dns": { "CNAME": "sucuri\\.net" }
+  },
+  "Imperva / Incapsula": {
+    "categories": ["CDN / WAF"],
+    "headers": { "X-Iinfo": "", "X-CDN": "Imperva|Incapsula" },
+    "cookies": { "visid_incap_": "", "incap_ses_": "", "nlbi_": "" },
+    "html": ["/_Incapsula_Resource"],
+    "dns": { "CNAME": "incapdns\\.net" }
+  },
+  "BunnyCDN": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Server": "BunnyCDN", "CDN-PullZone": "", "CDN-RequestId": "" },
+    "network": ["b-cdn\\.net", "bunnycdn\\.com"],
+    "dns": { "CNAME": "b-cdn\\.net" }
+  },
+  "Vercel Edge": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Server": "^Vercel$", "X-Vercel-Id": "", "X-Vercel-Cache": "" },
+    "implies": ["Vercel"]
+  },
+  "Netlify Edge": {
+    "categories": ["CDN / WAF"],
+    "headers": { "Server": "^Netlify$", "X-NF-Request-ID": "" },
+    "implies": ["Netlify"]
+  },
+
+  "Cloudflare Bot Management": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "cookies": { "__cf_bm": "", "cf_clearance": "" },
+    "headers": { "cf-mitigated": "challenge" },
+    "html": ["/cdn-cgi/challenge-platform/", "/cdn-cgi/bm/cv/"],
+    "scriptSrc": ["/cdn-cgi/challenge-platform/"],
+    "implies": ["Cloudflare"]
+  },
+  "DataDome": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "headers": { "X-DataDome": "", "X-DataDome-CID": "" },
+    "cookies": { "datadome": "" },
+    "scriptSrc": ["js\\.datadome\\.co", "ct\\.captcha-delivery\\.com"],
+    "iframe": ["geo\\.captcha-delivery\\.com"],
+    "network": ["api-js\\.datadome\\.co", "captcha-delivery\\.com"],
+    "js": { "ddjskey": "", "DataDome": "" }
+  },
+  "PerimeterX / HUMAN": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "headers": { "X-PX": "" },
+    "cookies": { "_px3": "", "_px2": "", "_pxvid": "", "_pxhd": "", "pxcts": "" },
+    "scriptSrc": ["client\\.perimeterx\\.net", "px-cdn\\.net"],
+    "network": ["collector-.*\\.perimeterx\\.net", "px-cloud\\.net"],
+    "js": { "_pxAppId": "" }
+  },
+  "Akamai Bot Manager": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "cookies": { "_abck": "", "bm_sz": "", "bm_sv": "", "ak_bmsc": "" },
+    "html": ["_sec/verify", "akam/13/"],
+    "implies": ["Akamai"]
+  },
+  "Kasada": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "headers": { "X-Kpsdk-Ct": "", "X-Kpsdk-Cd": "", "X-Kpsdk-V": "" },
+    "scriptSrc": ["/ips\\.js", "149e9513-01fa-4fb0-aad4-566afd725d1b"],
+    "network": ["2d206a39-8ed7-437e-a3be-862e0f06eea3", "149e9513-01fa-4fb0-aad4-566afd725d1b"],
+    "js": { "KPSDK": "" }
+  },
+  "F5 / Shape Security": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "cookies": { "TS01": "", "BIGipServer": "" },
+    "headers": { "X-Distil-CS": "" },
+    "html": ["___utvm", "shape_security"]
+  },
+  "FingerprintJS": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["fpjscdn\\.net", "openfpcdn\\.io", "fingerprintjs"],
+    "network": ["fpjs\\.io", "api\\.fpjs\\.io", "fpjscdn\\.net"],
+    "js": { "FingerprintJS": "", "Fingerprint": "" }
+  },
+  "Cloudflare Turnstile": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["challenges\\.cloudflare\\.com/turnstile/"],
+    "iframe": ["challenges\\.cloudflare\\.com"],
+    "network": ["challenges\\.cloudflare\\.com/turnstile/"],
+    "html": ["class=\"cf-turnstile\"", "data-sitekey"],
+    "js": { "turnstile": "" }
+  },
+  "Google reCAPTCHA v2": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["google\\.com/recaptcha/api\\.js(?!.*render=)", "recaptcha\\.net/recaptcha/api\\.js"],
+    "iframe": ["google\\.com/recaptcha/api2/anchor", "recaptcha\\.net/recaptcha/api2/"],
+    "html": ["class=\"g-recaptcha\""],
+    "js": { "grecaptcha.render": "" }
+  },
+  "Google reCAPTCHA v3": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["google\\.com/recaptcha/api\\.js\\?.*render=", "recaptcha\\.net/recaptcha/api\\.js\\?.*render="],
+    "network": ["google\\.com/recaptcha/api2/reload"],
+    "js": { "grecaptcha.execute": "" }
+  },
+  "Google reCAPTCHA Enterprise": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["google\\.com/recaptcha/enterprise\\.js", "recaptcha\\.net/recaptcha/enterprise\\.js"],
+    "network": ["recaptcha/enterprise/"],
+    "js": { "grecaptcha.enterprise": "" }
+  },
+  "hCaptcha": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["js\\.hcaptcha\\.com", "hcaptcha\\.com/1/api\\.js"],
+    "iframe": ["newassets\\.hcaptcha\\.com", "hcaptcha\\.com"],
+    "network": ["api\\.hcaptcha\\.com", "hcaptcha\\.com"],
+    "html": ["class=\"h-captcha\""],
+    "js": { "hcaptcha": "" }
+  },
+  "GeeTest": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["static\\.geetest\\.com", "static\\.geevisit\\.com", "gt4\\.js"],
+    "network": ["api\\.geetest\\.com", "gcaptcha4\\.geetest\\.com"],
+    "js": { "initGeetest": "", "initGeetest4": "" }
+  },
+  "Arkose Labs / FunCaptcha": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["arkoselabs\\.com", "funcaptcha\\.com"],
+    "iframe": ["arkoselabs\\.com", "funcaptcha\\.com"],
+    "network": ["client-api\\.arkoselabs\\.com", "arkoselabs\\.com"],
+    "js": { "ArkoseEnforcement": "", "setupEnforcement": "" }
+  },
+  "Friendly Captcha": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["friendly-challenge", "friendlycaptcha\\.com"],
+    "network": ["api\\.friendlycaptcha\\.com"],
+    "html": ["frc-captcha"],
+    "js": { "friendlyChallenge": "" }
+  },
+  "Altcha": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["altcha(?:\\.min)?\\.js"],
+    "html": ["<altcha-widget"],
+    "js": { "altcha": "" }
+  },
+
+  "Stripe": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.stripe\\.com/v([0-9]+)\\;version:\\1", "checkout\\.stripe\\.com"],
+    "iframe": ["js\\.stripe\\.com", "hooks\\.stripe\\.com", "checkout\\.stripe\\.com"],
+    "network": ["api\\.stripe\\.com", "m\\.stripe\\.network", "r\\.stripe\\.com", "checkout\\.stripe\\.com"],
+    "js": { "Stripe": "" }
+  },
+  "PayPal": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["paypal\\.com/sdk/js", "paypalobjects\\.com"],
+    "iframe": ["paypal\\.com/smart/buttons", "paypal\\.com/checkout"],
+    "network": ["api\\.paypal\\.com", "paypal\\.com", "paypalobjects\\.com"],
+    "js": { "paypal.Buttons": "", "paypal.FUNDING": "" }
+  },
+  "Braintree": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.braintreegateway\\.com"],
+    "iframe": ["assets\\.braintreegateway\\.com"],
+    "network": ["braintreegateway\\.com", "braintree-api\\.com"],
+    "js": { "braintree": "" }
+  },
+  "Adyen": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["checkoutshopper-.*\\.adyen\\.com"],
+    "iframe": ["adyen\\.com"],
+    "network": ["checkoutshopper-.*\\.adyen\\.com", "adyenpayments\\.com"],
+    "js": { "AdyenCheckout": "" }
+  },
+  "Square": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["web\\.squarecdn\\.com", "js\\.squareup\\.com"],
+    "iframe": ["squarecdn\\.com", "squareup\\.com"],
+    "network": ["pci-connect\\.squareup\\.com", "squarecdn\\.com"],
+    "js": { "Square.payments": "" }
+  },
+  "Shopify Payments": {
+    "categories": ["Payment Providers"],
+    "network": ["pay\\.shopify\\.com", "shop\\.app/pay"],
+    "scriptSrc": ["cdn\\.shopify\\.com/shopifycloud/shopify-pay", "shop-js"],
+    "html": ["shopify-payment-button"],
+    "implies": ["Shopify"]
+  },
+  "Klarna": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["x\\.klarnacdn\\.net", "js\\.klarna\\.com"],
+    "iframe": ["klarna\\.com", "klarnacdn\\.net"],
+    "network": ["klarna\\.com", "klarnacdn\\.net"],
+    "js": { "Klarna": "" }
+  },
+  "Afterpay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["js\\.afterpay\\.com", "portal\\.afterpay\\.com", "static\\.afterpay\\.com"],
+    "network": ["afterpay\\.com", "clearpay\\.co\\.uk"],
+    "js": { "Afterpay": "" }
+  },
+  "Authorize.net": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["jstest\\.authorize\\.net", "js\\.authorize\\.net"],
+    "network": ["authorize\\.net"],
+    "js": { "Accept.dispatchData": "" }
+  },
+  "Checkout.com": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cdn\\.checkout\\.com/js/framesv2"],
+    "iframe": ["checkout\\.com"],
+    "network": ["api\\.checkout\\.com", "cdn\\.checkout\\.com"],
+    "js": { "Frames": "" }
+  },
+  "Paddle": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["cdn\\.paddle\\.com/paddle/"],
+    "iframe": ["buy\\.paddle\\.com", "checkout\\.paddle\\.com"],
+    "network": ["paddle\\.com"],
+    "js": { "Paddle": "" }
+  },
+  "Lemon Squeezy": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["assets\\.lemonsqueezy\\.com/lemon\\.js"],
+    "network": ["lemonsqueezy\\.com"],
+    "js": { "createLemonSqueezy": "", "LemonSqueezy": "" }
+  },
+  "Apple Pay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["applepay\\.cdn-apple\\.com"],
+    "html": ["apple-pay-button", "applepay"],
+    "js": { "ApplePaySession": "" }
+  },
+  "Google Pay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["pay\\.google\\.com/gp/p/js/pay\\.js"],
+    "iframe": ["pay\\.google\\.com"],
+    "network": ["pay\\.google\\.com"],
+    "js": { "google.payments.api": "" }
+  },
+  "Razorpay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["checkout\\.razorpay\\.com"],
+    "iframe": ["api\\.razorpay\\.com"],
+    "network": ["razorpay\\.com"],
+    "js": { "Razorpay": "" }
+  },
+  "VNPay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["pay\\.vnpay\\.vn", "vnpayment\\.vn"],
+    "iframe": ["vnpayment\\.vn", "pay\\.vnpay\\.vn"],
+    "network": ["vnpayment\\.vn", "vnpay\\.vn"],
+    "html": ["vnpay", "vnp_TxnRef", "VNPAY-QR"]
+  },
+  "MoMo": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["momo\\.vn", "momocdn\\.net"],
+    "iframe": ["payment\\.momo\\.vn"],
+    "network": ["payment\\.momo\\.vn", "momo\\.vn", "momocdn\\.net"],
+    "html": ["momo-payment", "thanh toán momo", "ví momo"]
+  },
+  "ZaloPay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["zalopay\\.vn", "zalopay\\.com\\.vn", "zlp\\.vn"],
+    "iframe": ["zalopay\\.vn", "zalopay\\.com\\.vn"],
+    "network": ["zalopay\\.vn", "zalopay\\.com\\.vn"],
+    "html": ["zalopay", "thanh toán zalopay"]
+  },
+  "OnePay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["onepay\\.vn"],
+    "iframe": ["onepay\\.vn"],
+    "network": ["onepay\\.vn", "mtf\\.onepay\\.vn"],
+    "html": ["onepay"]
+  },
+  "PayOS": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["payos\\.vn", "cdn\\.payos\\.vn"],
+    "iframe": ["pay\\.payos\\.vn"],
+    "network": ["api-merchant\\.payos\\.vn", "payos\\.vn"],
+    "js": { "PayOSCheckout": "" }
+  },
+  "SePay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["sepay\\.vn"],
+    "network": ["qr\\.sepay\\.vn", "my\\.sepay\\.vn", "sepay\\.vn"],
+    "html": ["qr\\.sepay\\.vn", "sepay"]
+  },
+  "AlePay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["alepay\\.vn"],
+    "iframe": ["alepay\\.vn"],
+    "network": ["alepay\\.vn"],
+    "html": ["alepay"]
+  },
+  "BaoKim": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["baokim\\.vn"],
+    "network": ["baokim\\.vn"],
+    "html": ["baokim", "bảo kim"]
+  },
+  "NganLuong": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["nganluong\\.vn"],
+    "network": ["nganluong\\.vn"],
+    "html": ["nganluong", "ngân lượng"]
+  },
+  "9Pay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["9pay\\.vn", "9pay\\.mobi"],
+    "network": ["9pay\\.vn", "payment\\.9pay\\.vn"],
+    "html": ["9pay"]
+  },
+  "Fundiin": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["fundiin\\.vn", "assets\\.fundiin\\.vn"],
+    "network": ["fundiin\\.vn"],
+    "html": ["fundiin"]
+  },
+  "ShopeePay": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["shopeepay\\.vn", "airpay\\.vn"],
+    "network": ["shopeepay\\.vn", "api\\.airpay\\.vn"],
+    "html": ["shopeepay"]
+  },
+  "Kredivo": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["kredivo\\.com", "kredivo\\.vn"],
+    "network": ["kredivo\\.com", "kredivo\\.vn"],
+    "html": ["kredivo"]
+  },
+
+  "Google Analytics 4": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["googletagmanager\\.com/gtag/js\\?id=G-"],
+    "network": ["google-analytics\\.com/g/collect", "analytics\\.google\\.com/g/collect"],
+    "html": ["G-[A-Z0-9]{8,12}"],
+    "js": { "gtag": "" }
+  },
+  "Google Tag Manager": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["googletagmanager\\.com/gtm\\.js"],
+    "html": ["GTM-[A-Z0-9]{4,10}"],
+    "js": { "google_tag_manager": "", "dataLayer": "" }
+  },
+  "Meta Pixel": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["connect\\.facebook\\.net/.*/fbevents\\.js"],
+    "network": ["facebook\\.com/tr", "connect\\.facebook\\.net"],
+    "cookies": { "_fbp": "", "_fbc": "" },
+    "js": { "fbq": "" }
+  },
+  "TikTok Pixel": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["analytics\\.tiktok\\.com/i18n/pixel/"],
+    "network": ["analytics\\.tiktok\\.com"],
+    "cookies": { "_ttp": "" },
+    "js": { "ttq": "" }
+  },
+  "Hotjar": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["static\\.hotjar\\.com"],
+    "network": ["hotjar\\.com", "hotjar\\.io"],
+    "cookies": { "_hjSession": "" },
+    "js": { "hj": "", "_hjSettings": "" }
+  },
+  "Microsoft Clarity": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["clarity\\.ms/tag/"],
+    "network": ["clarity\\.ms/collect"],
+    "cookies": { "_clck": "", "_clsk": "" },
+    "js": { "clarity": "" }
+  },
+  "Sentry": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["browser\\.sentry-cdn\\.com", "sentry-cdn\\.com"],
+    "network": ["sentry\\.io", "ingest\\.sentry\\.io"],
+    "js": { "Sentry": "", "__SENTRY__": "" }
+  },
+  "Datadog": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["datadoghq-browser-agent\\.com", "datadog-rum"],
+    "network": ["browser-intake-datadoghq\\.com", "datadoghq\\.com"],
+    "js": { "DD_RUM": "", "DD_LOGS": "" }
+  },
+  "PostHog": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["posthog\\.com", "posthog-js"],
+    "network": ["app\\.posthog\\.com", "i\\.posthog\\.com", "posthog\\.com"],
+    "js": { "posthog": "" }
+  },
+  "Mixpanel": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["cdn\\.mxpnl\\.com"],
+    "network": ["api-js\\.mixpanel\\.com", "mixpanel\\.com"],
+    "js": { "mixpanel": "" }
+  },
+  "Segment": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["cdn\\.segment\\.com/analytics\\.js"],
+    "network": ["api\\.segment\\.io"],
+    "js": { "analytics.identify": "" }
+  },
+  "Intercom": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["widget\\.intercom\\.io"],
+    "network": ["api-iam\\.intercom\\.io", "intercom\\.io"],
+    "js": { "Intercom": "", "intercomSettings": "" }
+  },
+  "Crisp": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["client\\.crisp\\.chat"],
+    "network": ["client\\.crisp\\.chat", "wss\\.crisp\\.chat"],
+    "js": { "$crisp": "", "CRISP_WEBSITE_ID": "" }
+  },
+  "Zendesk": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["static\\.zdassets\\.com"],
+    "network": ["ekr\\.zdassets\\.com", "zendesk\\.com"],
+    "js": { "zE": "", "zESettings": "" }
+  },
+  "Tawk.to": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["embed\\.tawk\\.to"],
+    "network": ["tawk\\.to"],
+    "js": { "Tawk_API": "" }
+  },
+  "LiveChat": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["cdn\\.livechatinc\\.com"],
+    "network": ["livechatinc\\.com"],
+    "js": { "LiveChatWidget": "", "__lc": "" }
+  },
+  "Zalo OA Chat Widget": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["sp\\.zalo\\.me/plugins/sdk\\.js"],
+    "iframe": ["page\\.widget\\.zalo\\.me"],
+    "network": ["sp\\.zalo\\.me", "widget\\.zalo\\.me"],
+    "html": ["zalo-chat-widget", "data-oaid="]
+  },
+
+  "AWS": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Amz-Request-Id": "", "X-Amz-Id-2": "", "Server": "AmazonS3|awselb" },
+    "dns": { "CNAME": "amazonaws\\.com", "NS": "awsdns" }
+  },
+  "Google Cloud": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Cloud-Trace-Context": "", "Server": "Google Frontend|gws" },
+    "dns": { "CNAME": "googleapis\\.com|appspot\\.com" }
+  },
+  "Microsoft Azure": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Powered-By": "ASP\\.NET", "X-MS-Request-Id": "" },
+    "dns": { "CNAME": "azurewebsites\\.net|cloudapp\\.azure\\.com", "NS": "azure-dns" }
+  },
+  "Oracle Cloud": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "opc-request-id": "" },
+    "dns": { "CNAME": "oraclecloud\\.com|oraclecloudapps\\.com" }
+  },
+  "DigitalOcean": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "NS": "digitalocean\\.com", "CNAME": "ondigitalocean\\.app" }
+  },
+  "Hetzner": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "NS": "hetzner" }
+  },
+  "Vercel": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "Server": "^Vercel$", "X-Vercel-Id": "" },
+    "dns": { "CNAME": "vercel-dns\\.com|vercel\\.app", "TXT": "vercel-domain-verification" }
+  },
+  "Netlify": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "Server": "^Netlify$", "X-NF-Request-ID": "" },
+    "dns": { "CNAME": "netlify\\.app|netlify\\.com" }
+  },
+  "Render": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Render-Origin-Server": "" },
+    "dns": { "CNAME": "onrender\\.com" }
+  },
+  "Railway": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "Server": "railway" },
+    "dns": { "CNAME": "up\\.railway\\.app" }
+  },
+  "Cloudflare Pages / Workers": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "CNAME": "pages\\.dev|workers\\.dev" },
+    "implies": ["Cloudflare"]
+  },
+  "Google Workspace": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": "google\\.com|googlemail\\.com", "TXT": "google-site-verification|_spf\\.google\\.com" }
+  },
+  "Microsoft 365": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": "outlook\\.com|protection\\.outlook\\.com", "TXT": "spf\\.protection\\.outlook\\.com|^MS=" }
+  },
+  "SendGrid": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "TXT": "sendgrid\\.net", "CNAME": "sendgrid\\.net" }
+  },
+  "Mailgun": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": "mailgun\\.org", "TXT": "mailgun\\.org" }
+  },
+  "Amazon SES": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": "amazonses\\.com", "TXT": "amazonses\\.com" }
+  },
+  "Postmark": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "TXT": "spf\\.mtasv\\.net|postmark", "CNAME": "pm\\.mtasv\\.net" }
+  },
+  "Resend": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "TXT": "resend\\.com", "MX": "amazonses\\.com" }
+  },
+  "Brevo": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "TXT": "brevo|sendinblue" },
+    "scriptSrc": ["sibautomation\\.com", "brevo\\.com"]
+  },
+  "Zoho Mail": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": "zoho\\.com|zoho\\.eu", "TXT": "zoho-verification|zoho\\.com" }
+  },
+  "Klaviyo": {
+    "categories": ["DNS / Hosting / Email"],
+    "scriptSrc": ["static\\.klaviyo\\.com"],
+    "network": ["a\\.klaviyo\\.com", "klaviyo\\.com"],
+    "dns": { "TXT": "klaviyo" },
+    "js": { "_learnq": "", "klaviyo": "" }
+  },
+  "Mailchimp": {
+    "categories": ["DNS / Hosting / Email"],
+    "scriptSrc": ["chimpstatic\\.com", "list-manage\\.com"],
+    "dns": { "TXT": "servers\\.mcsv\\.net" },
+    "html": ["list-manage\\.com/subscribe"]
+  }
+}

@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+!.env.example
+data/history.db*
+data/screenshots/
+data/rules/community/webappanalyzer.json
+data/rules/community/import.json
+frontend/node_modules/
+frontend/dist/
+.DS_Store

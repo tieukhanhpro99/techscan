@@ -1,0 +1,732 @@
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from app.security import SSRFError, sanitize_text, validate_url
+
+# Safe, read-only probe of well-known window.* technology globals.
+JS_GLOBALS_PROBE = """
+() => {
+  const paths = [
+    'React.version', '__REACT_DEVTOOLS_GLOBAL_HOOK__', '__NEXT_DATA__', 'next.version',
+    'Vue.version', '__VUE__', '__NUXT__', '$nuxt', 'ng.probe', 'getAllAngularRootElements',
+    '__svelte', '__sveltekit', '__remixContext', '__remixRouteModules',
+    'jQuery.fn.jquery', 'Alpine.version', 'htmx.version', 'bootstrap.Modal',
+    'webpackJsonp', 'webpackChunk',
+    'Shopify.theme', 'Shopify.shop', 'Haravan', 'Haravan.shop', 'Bizweb', 'Sapo',
+    'wc_add_to_cart_params', 'woocommerce_params', 'Mage', 'prestashop',
+    'Drupal.settings', 'drupalSettings', 'Joomla', 'Webflow', 'wixBiSession',
+    'Static.SQUARESPACE_CONTEXT',
+    'Stripe', 'paypal.Buttons', 'paypal.FUNDING', 'braintree', 'AdyenCheckout',
+    'Square.payments', 'Klarna', 'Afterpay', 'Accept.dispatchData', 'Frames',
+    'Paddle', 'LemonSqueezy', 'createLemonSqueezy', 'ApplePaySession',
+    'google.payments.api', 'Razorpay', 'PayOSCheckout',
+    'turnstile', 'grecaptcha.render', 'grecaptcha.execute', 'grecaptcha.enterprise',
+    'hcaptcha', 'initGeetest', 'initGeetest4', 'ArkoseEnforcement',
+    'friendlyChallenge', 'altcha', 'ddjskey', 'DataDome', '_pxAppId', 'KPSDK',
+    'FingerprintJS', 'Fingerprint',
+    'gtag', 'ga', 'google_tag_manager', 'dataLayer', 'fbq', 'ttq', 'hj',
+    '_hjSettings', 'clarity', 'Sentry', '__SENTRY__', 'DD_RUM', 'DD_LOGS',
+    'posthog', 'mixpanel', 'analytics.identify', 'Intercom', 'intercomSettings',
+    '$crisp', 'CRISP_WEBSITE_ID', 'zE', 'zESettings', 'Tawk_API', 'LiveChatWidget',
+    '_learnq', 'klaviyo'
+  ];
+  const out = {};
+  for (const path of paths) {
+    try {
+      const parts = path.split('.');
+      let cur = window;
+      let ok = true;
+      for (const p of parts) {
+        if (cur === null || cur === undefined || !(p in cur)) { ok = false; break; }
+        cur = cur[p];
+      }
+      if (!ok || cur === undefined || cur === null) continue;
+      if (typeof cur === 'string' || typeof cur === 'number' || typeof cur === 'boolean') {
+        out[path] = String(cur).slice(0, 80);
+      } else {
+        out[path] = true;
+      }
+    } catch (_) {}
+  }
+  return out;
+}
+"""
+
+DOM_EXTRACT_SCRIPT = """
+() => {
+  const meta = {};
+  document.querySelectorAll('meta').forEach((m, i) => {
+    if (i > 250) return;
+    const k = (m.getAttribute('name') || m.getAttribute('property') || m.getAttribute('http-equiv') || '').trim().toLowerCase();
+    const v = m.getAttribute('content');
+    if (k && v) meta[k] = String(v).slice(0, 400);
+  });
+  const scriptSrcs = [];
+  const inlineScripts = [];
+  document.querySelectorAll('script').forEach((s) => {
+    if (s.src) {
+      if (scriptSrcs.length < 300) scriptSrcs.push(s.src);
+    } else if (inlineScripts.length < 25 && s.textContent) {
+      const t = s.textContent.trim();
+      if (t) inlineScripts.push(t.slice(0, 6000));
+    }
+  });
+  const stylesheets = [];
+  document.querySelectorAll('link[rel*="stylesheet"]').forEach((l) => {
+    if (l.href && stylesheets.length < 150) stylesheets.push(l.href);
+  });
+  const iframes = [];
+  document.querySelectorAll('iframe').forEach((f) => {
+    const src = f.getAttribute('src') || f.getAttribute('data-src') || '';
+    if (src && !src.startsWith('about:') && iframes.length < 100) iframes.push(f.src || src);
+  });
+  const links = [];
+  const seen = new Set();
+  document.querySelectorAll('a[href]').forEach((a) => {
+    if (links.length >= 400) return;
+    const href = a.href;
+    if (href && /^https?:\\/\\//i.test(href) && !seen.has(href)) {
+      seen.add(href);
+      links.push(href);
+    }
+  });
+  // Read accessible open Shadow DOM (recursive, bounded depth) for iframes/scripts.
+  const shadowIframes = [];
+  const shadowScripts = [];
+  function walkShadow(root, depth) {
+    if (!root || depth > 3) return;
+    root.querySelectorAll('iframe').forEach((f) => {
+      if (f.src && shadowIframes.length < 25) shadowIframes.push(f.src);
+    });
+    root.querySelectorAll('script[src]').forEach((s) => {
+      if (s.src && shadowScripts.length < 50) shadowScripts.push(s.src);
+    });
+    root.querySelectorAll('*').forEach((el) => {
+      if (el.shadowRoot) walkShadow(el.shadowRoot, depth + 1);
+    });
+  }
+  walkShadow(document, 0);
+
+  // Compact element records for DOM-selector rule matching (bounded).
+  const domElements = [];
+  document.querySelectorAll('*').forEach((el) => {
+    if (domElements.length >= 800) return;
+    const attrs = {};
+    for (const a of Array.from(el.attributes || []).slice(0, 12)) {
+      attrs[a.name.toLowerCase()] = String(a.value).slice(0, 160);
+    }
+    domElements.push({
+      tag: el.tagName.toLowerCase(),
+      id: el.id || '',
+      class: (typeof el.className === 'string' ? el.className : ''),
+      attrs,
+      text: (el.children.length === 0 ? (el.textContent || '') : '').trim().slice(0, 160),
+    });
+  });
+  return {
+    title: (document.title || '').slice(0, 300),
+    meta,
+    scriptSrcs: Array.from(new Set([...scriptSrcs, ...shadowScripts])),
+    inlineScripts,
+    stylesheets,
+    iframes: Array.from(new Set([...iframes, ...shadowIframes])),
+    links,
+    domElements,
+    html: (document.documentElement ? document.documentElement.outerHTML : '').slice(0, 350000),
+  };
+}
+"""
+
+
+_PW_STATUS_CACHE: tuple[float, dict[str, Any]] | None = None
+_PW_STATUS_TTL = 60.0
+
+
+def check_playwright_status(force_refresh: bool = False) -> dict[str, Any]:
+    global _PW_STATUS_CACHE
+    now = time.monotonic()
+    if not force_refresh and _PW_STATUS_CACHE is not None and (now - _PW_STATUS_CACHE[0]) < _PW_STATUS_TTL:
+        return _PW_STATUS_CACHE[1]
+
+    spec = importlib.util.find_spec("playwright")
+    if spec is None:
+        status = {"installed": False, "chromium_available": False, "detail": "playwright package not installed"}
+        _PW_STATUS_CACHE = (now, status)
+        return status
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            exe = p.chromium.executable_path
+            exists = bool(exe and Path(exe).exists())
+            status = {
+                "installed": True,
+                "chromium_available": exists,
+                "executable_path": exe if exists else None,
+                "detail": "ready" if exists else "Chromium binary missing — run `playwright install chromium`",
+            }
+    except Exception as exc:
+        status = {"installed": True, "chromium_available": False, "detail": str(exc)[:200]}
+    _PW_STATUS_CACHE = (now, status)
+    return status
+
+
+def check_camoufox_status() -> dict[str, Any]:
+    """Report Camoufox availability without launching a browser.
+
+    Camoufox (Firefox-based stealth) is optional: the package and its binary
+    (`camoufox fetch`) must both be present. On platforms/builds where the
+    binary is unavailable (notably some ARM64 images) the scanner falls back
+    to Playwright Chromium with reduced-automation flags.
+    """
+    import platform
+
+    installed = importlib.util.find_spec("camoufox") is not None
+    mach = platform.machine().lower()
+    binary_ok = False
+    detail = ""
+    if installed:
+        try:
+            from camoufox.pkgman import camoufox_path  # type: ignore
+
+            p = camoufox_path()
+            binary_ok = bool(p and Path(str(p)).exists())
+        except Exception:
+            binary_ok = False
+        detail = (
+            "Camoufox package and binary are installed; stealth mode will use Camoufox."
+            if binary_ok
+            else "Camoufox package installed but binary missing — run `camoufox fetch` "
+            "(or use Playwright stealth fallback)."
+        )
+    else:
+        detail = (
+            "Camoufox not installed (optional). Stealth mode falls back to Playwright "
+            "Chromium with reduced-automation flags. Install with "
+            "`pip install camoufox && camoufox fetch` if needed."
+        )
+    return {
+        "installed": installed,
+        "available": bool(installed and binary_ok),
+        "binary_available": binary_ok,
+        "bypass_enabled": bool(installed and binary_ok),
+        "architecture": platform.machine(),
+        "arm64": mach in {"arm64", "aarch64"},
+        "detail": detail,
+    }
+
+
+def detect_challenges(
+    status_code: int | None,
+    headers: dict[str, str] | None,
+    cookies: list[dict[str, Any]] | None,
+    html: str,
+    title: str | None,
+    network_urls: list[str],
+    iframe_urls: list[str],
+) -> list[str]:
+    """Pure, testable detector for WAF / anti-bot challenges and CAPTCHAs."""
+    detected: list[str] = []
+    h = {k.lower(): str(v).lower() for k, v in (headers or {}).items()}
+    cookie_names = {str(c.get("name") or "").lower() for c in (cookies or [])}
+    html_low = (html or "").lower()
+    title_low = (title or "").lower()
+    all_urls = " ".join([*(network_urls or []), *(iframe_urls or [])]).lower()
+
+    def add(label: str) -> None:
+        if label not in detected:
+            detected.append(label)
+
+    # Cloudflare JS Challenge / Under Attack Mode
+    if (
+        h.get("cf-mitigated") == "challenge"
+        or "just a moment..." in title_low
+        or "attention required! | cloudflare" in title_low
+        or "/cdn-cgi/challenge-platform/" in html_low
+        or "cf_chl_opt" in html_low
+        or "checking your browser before accessing" in html_low
+    ):
+        add("Cloudflare JS Challenge")
+
+    # Cloudflare Turnstile
+    if (
+        "challenges.cloudflare.com/turnstile" in all_urls
+        or "cf-turnstile" in html_low
+        or "challenges.cloudflare.com" in html_low
+    ):
+        add("Cloudflare Turnstile")
+
+    # DataDome
+    if (
+        "x-datadome" in h
+        or "datadome" in cookie_names
+        or "captcha-delivery.com" in all_urls
+        or "captcha-delivery.com" in html_low
+        or "dd.datadome" in html_low
+    ):
+        add("DataDome")
+
+    # Akamai Bot Manager
+    if (
+        "_abck" in cookie_names
+        or "bm_sz" in cookie_names
+        or "_sec/verify" in html_low
+        or ("akamai" in h.get("server", "") and status_code in {403, 429})
+    ):
+        add("Akamai Bot Manager")
+
+    # PerimeterX / HUMAN
+    if (
+        any(c.startswith("_px") for c in cookie_names)
+        or "perimeterx.net" in all_urls
+        or "px-cloud.net" in all_urls
+        or "press & hold" in html_low
+    ):
+        add("PerimeterX / HUMAN")
+
+    # Imperva / Incapsula
+    if (
+        "/_incapsula_resource" in html_low
+        or any(c.startswith(("visid_incap_", "incap_ses_")) for c in cookie_names)
+        or ("x-iinfo" in h and status_code in {403, 429})
+    ):
+        add("Imperva / Incapsula")
+
+    # Sucuri
+    if (
+        "sucuri website firewall" in html_low
+        or ("x-sucuri-id" in h and status_code in {403, 503})
+        or "sucuri_cloudproxy_uuid_" in cookie_names
+    ):
+        add("Sucuri WAF")
+
+    # AWS WAF
+    if (
+        h.get("x-amzn-waf-action") in {"challenge", "captcha", "block"}
+        or "token.awswaf.com" in all_urls
+        or "awswaf.com" in html_low
+        or "aws-waf-token" in cookie_names
+    ):
+        add("AWS WAF")
+
+    # Kasada
+    if "x-kpsdk-ct" in h or "x-kpsdk-cd" in h or "149e9513-01fa-4fb0-aad4-566afd725d1b" in all_urls:
+        add("Kasada")
+
+    # GeeTest
+    if "geetest.com" in all_urls or "geevisit.com" in all_urls or "initgeetest" in html_low:
+        add("GeeTest")
+
+    # Google reCAPTCHA
+    if "google.com/recaptcha" in all_urls or "recaptcha.net/recaptcha" in all_urls or "g-recaptcha" in html_low:
+        add("Google reCAPTCHA")
+
+    # hCaptcha
+    if "hcaptcha.com" in all_urls or "class=\"h-captcha\"" in html_low:
+        add("hCaptcha")
+
+    # Arkose Labs / FunCaptcha
+    if "arkoselabs.com" in all_urls or "funcaptcha.com" in all_urls:
+        add("Arkose Labs / FunCaptcha")
+
+    # Friendly Captcha / Altcha
+    if "friendlycaptcha.com" in all_urls or "frc-captcha" in html_low:
+        add("Friendly Captcha")
+    if "altcha-widget" in html_low:
+        add("Altcha")
+
+    return detected
+
+
+def is_hard_block_page(status_code: int | None, challenges: list[str], html: str) -> bool:
+    if not challenges:
+        return status_code in {403, 429, 503} and len(html or "") < 4000
+    block_keywords = (
+        "cloudflare js challenge", "datadome", "akamai bot manager",
+        "perimeterx / human", "imperva / incapsula", "sucuri waf", "aws waf", "kasada",
+    )
+    has_waf_challenge = any(c.lower() in block_keywords for c in challenges)
+    if has_waf_challenge and (status_code in {403, 429, 503} or len(html or "") < 12_000):
+        return True
+    return False
+
+
+class BrowserSession:
+    """Managed Playwright Chromium headless session with SSRF route guard & clean teardown."""
+
+    def __init__(
+        self,
+        proxy_url: str | None = None,
+        timeout_ms: int = 30_000,
+        max_requests: int = 300,
+        dns_cache: dict[str, list[str]] | None = None,
+        use_stealth: bool = False,
+        on_fallback: Any = None,
+        block_images: bool = True,
+    ):
+        self.proxy_url = proxy_url
+        self.timeout_ms = timeout_ms
+        self.max_requests = max_requests
+        self.dns_cache = dns_cache if dns_cache is not None else {}
+        self.use_stealth = use_stealth
+        self.on_fallback = on_fallback
+        self.block_images = block_images
+        self.engine = "playwright"
+        self.request_count = 0
+        self._playwright = None
+        self._camoufox_cm = None
+        self.browser = None
+        self.context = None
+
+    async def __aenter__(self) -> "BrowserSession":
+        # Prefer Camoufox when stealth is requested and it is usable here;
+        # otherwise fall back to Playwright with reduced-automation flags
+        # (important on ARM64 builds where the Camoufox binary may be absent).
+        if self.use_stealth:
+            cam = check_camoufox_status()
+            if cam.get("available"):
+                try:
+                    from camoufox.async_api import AsyncCamoufox  # type: ignore
+
+                    self._camoufox_cm = AsyncCamoufox(
+                        headless=True,
+                        proxy={"server": self.proxy_url} if self.proxy_url else None,
+                    )
+                    self.browser = await self._camoufox_cm.__aenter__()
+                    self.engine = "camoufox"
+                except Exception as exc:
+                    self._camoufox_cm = None
+                    self.browser = None
+                    if self.on_fallback:
+                        self.on_fallback(
+                            f"Camoufox launch failed ({exc}); falling back to Playwright stealth."
+                        )
+            elif self.on_fallback:
+                self.on_fallback(
+                    "Camoufox unavailable on this host/architecture; using Playwright "
+                    "stealth fallback (reduced automation traces)."
+                )
+
+        from playwright.async_api import async_playwright
+
+        if self.browser is None:
+            self._playwright = await async_playwright().start()
+            args = [
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+            ]
+            if self.use_stealth:
+                args.append("--disable-blink-features=AutomationControlled")
+            launch_kwargs: dict[str, Any] = {"headless": True, "args": args}
+            if self.use_stealth:
+                launch_kwargs["ignore_default_args"] = ["--enable-automation"]
+            if self.proxy_url:
+                launch_kwargs["proxy"] = {"server": self.proxy_url}
+            self.browser = await self._playwright.chromium.launch(**launch_kwargs)
+            self.engine = "playwright-stealth" if self.use_stealth else "playwright"
+
+        context_kwargs: dict[str, Any] = {
+            "viewport": {"width": 1366, "height": 860},
+            "ignore_https_errors": False,
+        }
+        if self.use_stealth and self.engine.startswith("playwright"):
+            context_kwargs["locale"] = "en-US"
+            context_kwargs["user_agent"] = (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            )
+        self.context = await self.browser.new_context(**context_kwargs)
+        if self.use_stealth and self.engine.startswith("playwright"):
+            await self.context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
+            )
+        self.context.set_default_timeout(self.timeout_ms)
+
+        async def _route_guard(route):
+            req = route.request
+            rurl = req.url
+            rtype = req.resource_type
+            # Abort heavy media/font assets to save bandwidth and RAM.
+            # Keep images when screenshots are enabled and always allow favicon & tracking pixels.
+            if rtype in {"media", "font"}:
+                await route.abort()
+                return
+            if rtype == "image" and self.block_images:
+                low_rurl = rurl.lower()
+                if not any(tok in low_rurl for tok in ("favicon", "facebook.com/tr", "google-analytics.com", "analytics.google.com")):
+                    await route.abort()
+                    return
+            if self.request_count >= self.max_requests:
+                await route.abort()
+                return
+            if rurl.startswith(("data:", "blob:", "about:")):
+                await route.continue_()
+                return
+            if not rurl.startswith(("http://", "https://")):
+                await route.abort()
+                return
+            try:
+                await validate_url(rurl, cache=self.dns_cache)
+            except SSRFError:
+                await route.abort()
+                return
+            self.request_count += 1
+            await route.continue_()
+
+        await self.context.route("**/*", _route_guard)
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        try:
+            if self.context is not None:
+                await asyncio.wait_for(self.context.close(), timeout=5.0)
+        except Exception:
+            pass
+        try:
+            if self.browser is not None:
+                await asyncio.wait_for(self.browser.close(), timeout=5.0)
+        except Exception:
+            pass
+        try:
+            if self._playwright is not None:
+                await asyncio.wait_for(self._playwright.stop(), timeout=5.0)
+        except Exception:
+            pass
+        try:
+            if self._camoufox_cm is not None:
+                await asyncio.wait_for(self._camoufox_cm.__aexit__(exc_type, exc, tb), timeout=5.0)
+        except Exception:
+            pass
+
+
+async def capture_screenshot(
+    page,
+    screenshot_dir: Path,
+    filename: str,
+    label: str,
+    url: str,
+) -> dict[str, str] | None:
+    try:
+        screenshot_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = "".join(c for c in filename if c.isalnum() or c in {"-", "_", "."})
+        if not safe_name.endswith(".jpg"):
+            safe_name += ".jpg"
+        dest = screenshot_dir / safe_name
+        await page.screenshot(path=str(dest), type="jpeg", quality=60, full_page=False)
+        return {"filename": safe_name, "label": label, "url": url}
+    except Exception:
+        return None
+
+
+def attach_network_listeners(page, store: list[dict[str, Any]], max_entries: int = 250) -> None:
+    req_map: dict[Any, dict[str, Any]] = {}
+
+    def on_request(req) -> None:
+        if len(store) >= max_entries:
+            return
+        entry = {
+            "url": sanitize_text(req.url, 320),
+            "method": req.method,
+            "resource_type": req.resource_type,
+            "status": None,
+            "mime_type": None,
+            "domain": (urlparse(req.url).hostname or "").lower(),
+        }
+        req_map[req] = entry
+        store.append(entry)
+
+    def on_response(resp) -> None:
+        entry = req_map.get(resp.request)
+        if entry is not None:
+            entry["status"] = resp.status
+            entry["mime_type"] = sanitize_text(resp.headers.get("content-type", ""), 100) or None
+            entry["headers"] = {
+                k.lower(): sanitize_text(v, 160)
+                for k, v in list(resp.headers.items())[:12]
+            }
+
+    def on_failed(req) -> None:
+        entry = req_map.get(req)
+        if entry is not None:
+            entry["status"] = None
+            entry["mime_type"] = None
+            entry["failed"] = True
+            entry["failure"] = sanitize_text(str(getattr(req, "failure", "") or ""), 160)
+
+    page.on("request", on_request)
+    page.on("response", on_response)
+    page.on("requestfailed", on_failed)
+
+
+async def extract_page_snapshot(
+    page,
+    network_log: list[dict[str, Any]],
+    main_response_headers: dict[str, str] | None,
+    main_status: int | None,
+    requested_url: str,
+    tier: int = 3,
+) -> dict[str, Any]:
+    dom_data = await page.evaluate(DOM_EXTRACT_SCRIPT)
+    js_globals = await page.evaluate(JS_GLOBALS_PROBE)
+    # Enumerate top-level window keys so community rules keyed on arbitrary
+    # globals (not in the fixed probe list) can still match by presence.
+    try:
+        extra_keys = await page.evaluate(
+            "() => Object.getOwnPropertyNames(window).filter(k => !k.startsWith('__playwright') && k.length <= 80).slice(0, 2000)"
+        )
+        for k in extra_keys or []:
+            js_globals.setdefault(str(k), True)
+        # Common version holders exposed at top level.
+        top_vals = await page.evaluate(
+            "() => { const o={}; for (const k of ['jQuery','React','Vue','angular']){ try{ const v=window[k]; if(v){ o[k]= (v.version||v.fn?.jquery||v.VERSION||true); } }catch(_){} } return o; }"
+        )
+        for k, v in (top_vals or {}).items():
+            js_globals[k] = v
+    except Exception:
+        pass
+    # Best-effort globals inside (same-origin accessible) frames.
+    frame_globals: dict[str, Any] = {}
+    for frame in page.frames:
+        if frame == page.main_frame or not frame.url.startswith(("http://", "https://")):
+            continue
+        try:
+            fg = await frame.evaluate(JS_GLOBALS_PROBE)
+            for k, v in (fg or {}).items():
+                frame_globals.setdefault(k, v)
+        except Exception:
+            continue
+    js_globals.update({k: v for k, v in frame_globals.items() if k not in js_globals})
+
+    frame_urls = [f.url for f in page.frames if f.url and f.url.startswith(("http://", "https://"))]
+    all_iframes = list(dict.fromkeys([*(dom_data.get("iframes") or []), *frame_urls]))
+
+    cookies_raw = await page.context.cookies()
+    cookies = [
+        {
+            "name": sanitize_text(c.get("name", ""), 128),
+            "value": sanitize_text(c.get("value", "") or "", 80),
+            "secure": bool(c.get("secure")),
+            "http_only": bool(c.get("httpOnly")),
+            "same_site": c.get("sameSite"),
+            "domain": c.get("domain"),
+        }
+        for c in cookies_raw
+        if c.get("name")
+    ]
+
+    headers = {k.lower(): v for k, v in (main_response_headers or {}).items()}
+    net_urls = [r.get("url", "") for r in network_log]
+    challenges = detect_challenges(
+        status_code=main_status,
+        headers=headers,
+        cookies=cookies,
+        html=dom_data.get("html", ""),
+        title=dom_data.get("title"),
+        network_urls=net_urls,
+        iframe_urls=all_iframes,
+    )
+
+    return {
+        "url": requested_url,
+        "final_url": page.url,
+        "tier": tier,
+        "status_code": main_status,
+        "title": dom_data.get("title"),
+        "headers": headers,
+        "cookies": cookies,
+        "meta": dom_data.get("meta") or {},
+        "script_srcs": dom_data.get("scriptSrcs") or [],
+        "inline_scripts": dom_data.get("inlineScripts") or [],
+        "stylesheets": dom_data.get("stylesheets") or [],
+        "iframes": all_iframes,
+        "internal_links": dom_data.get("links") or [],
+        "dom_elements": dom_data.get("domElements") or [],
+        "html": dom_data.get("html") or "",
+        "js_globals": js_globals or {},
+        "network_requests": list(network_log),
+        "challenge_detected": challenges,
+    }
+
+
+async def scan_page_with_browser(
+    session: BrowserSession,
+    url: str,
+    label: str = "root",
+    tier: int = 3,
+    save_screenshots: bool = False,
+    screenshot_dir: Path | None = None,
+    timeout: float = 30.0,
+) -> tuple[dict[str, Any], dict[str, str] | None, str | None]:
+    started = time.perf_counter()
+    page = await session.context.new_page()
+    network_log: list[dict[str, Any]] = []
+    attach_network_listeners(page, network_log)
+    shot: dict[str, str] | None = None
+    error_msg: str | None = None
+
+    try:
+        resp = await asyncio.wait_for(
+            page.goto(url, wait_until="domcontentloaded", timeout=int(timeout * 1000)),
+            timeout=timeout + 2,
+        )
+        # Brief soft wait for deferred JS/payment/CAPTCHA SDKs (never tries to wait out challenges)
+        try:
+            await page.wait_for_load_state("networkidle", timeout=4500)
+        except Exception:
+            pass
+
+        main_status = resp.status if resp else None
+        main_headers = await resp.all_headers() if resp else {}
+
+        snapshot = await extract_page_snapshot(
+            page,
+            network_log=network_log,
+            main_response_headers=main_headers,
+            main_status=main_status,
+            requested_url=url,
+            tier=tier,
+        )
+        snapshot["label"] = label
+        snapshot["duration_ms"] = int((time.perf_counter() - started) * 1000)
+
+        if save_screenshots and screenshot_dir is not None:
+            shot_label = f"{label} (challenge detected)" if snapshot["challenge_detected"] else label
+            shot = await capture_screenshot(page, screenshot_dir, f"{label}.jpg", shot_label, page.url)
+        return snapshot, shot, error_msg
+    except Exception as exc:
+        error_msg = sanitize_text(str(exc), 250)
+        return {
+            "url": url,
+            "final_url": page.url if not page.is_closed() else url,
+            "label": label,
+            "tier": tier,
+            "status_code": None,
+            "title": None,
+            "headers": {},
+            "cookies": [],
+            "meta": {},
+            "script_srcs": [],
+            "inline_scripts": [],
+            "stylesheets": [],
+            "iframes": [],
+            "internal_links": [],
+            "dom_elements": [],
+            "html": "",
+            "js_globals": {},
+            "network_requests": network_log,
+            "challenge_detected": [],
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "error": error_msg,
+        }, shot, error_msg
+    finally:
+        try:
+            await asyncio.wait_for(page.close(), timeout=5.0)
+        except Exception:
+            pass

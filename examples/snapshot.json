@@ -1,0 +1,9 @@
+{
+  "url": "https://store.example/",
+  "status_code": 200,
+  "http_version": "HTTP/2",
+  "headers": {"Strict-Transport-Security": "max-age=31536000", "X-Content-Type-Options":"nosniff"},
+  "dns": {"A": ["192.0.2.1"], "TXT": ["v=spf1 -all"]},
+  "html": "<meta name='generator' content='WordPress 6.7'>",
+  "packages": {"npm": {"react": "19.0.0", "vite": "^6.0.0"}, "python":{"fastapi":"0.115.0"}}
+}

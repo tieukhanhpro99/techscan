@@ -1,0 +1,325 @@
+{
+  "WordPress": {
+    "cats": [1],
+    "headers": {
+      "X-Redirect-By": "WordPress",
+      "Link": "rel=\"https://api\\.w\\.org/\""
+    },
+    "meta": {
+      "generator": "^WordPress(?: ([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "/wp-content/",
+      "/wp-includes/"
+    ],
+    "scriptSrc": [
+      "/wp-includes/js/",
+      "/wp-content/(?:plugins|themes)/"
+    ],
+    "cookies": {
+      "wordpress_logged_in_": "",
+      "wp-settings-": ""
+    },
+    "implies": ["PHP", "MySQL"]
+  },
+  "MySQL": {
+    "cats": [34]
+  },
+  "PHP": {
+    "cats": [27],
+    "headers": {
+      "X-Powered-By": "PHP/?([\\d.]+)?\\;version:\\1",
+      "Server": "PHP/?([\\d.]+)?\\;version:\\1"
+    },
+    "cookies": {
+      "PHPSESSID": ""
+    }
+  },
+  "Nginx": {
+    "cats": [22],
+    "headers": {
+      "Server": "nginx(?:/([\\d.]+))?\\;version:\\1"
+    }
+  },
+  "Apache": {
+    "cats": [22],
+    "headers": {
+      "Server": "Apache(?:/([\\d.]+))?\\;version:\\1"
+    }
+  },
+  "React": {
+    "cats": [12],
+    "scriptSrc": [
+      "react(?:-dom)?(?:\\.production\\.min)?\\.js",
+      "unpkg\\.com/react@([\\d.]+)\\;version:\\1"
+    ],
+    "html": [
+      "data-reactroot",
+      "data-reactid",
+      "__reactContainer\\$"
+    ],
+    "js": {
+      "React.version": "^([\\d.]+)$\\;version:\\1",
+      "__REACT_DEVTOOLS_GLOBAL_HOOK__": ""
+    }
+  },
+  "Vue.js": {
+    "cats": [12],
+    "scriptSrc": [
+      "vue(?:\\.runtime)?(?:\\.min|\\.global)?\\.js",
+      "vue@([\\d.]+)\\;version:\\1"
+    ],
+    "html": [
+      "data-v-[a-f0-9]{6,8}"
+    ],
+    "js": {
+      "Vue.version": "^([\\d.]+)$\\;version:\\1",
+      "__VUE__": ""
+    }
+  },
+  "Angular": {
+    "cats": [12],
+    "html": [
+      "ng-version=\"([\\d.]+)\"\\;version:\\1",
+      "<app-root"
+    ],
+    "js": {
+      "ng.probe": "",
+      "getAllAngularRootElements": ""
+    }
+  },
+  "jQuery": {
+    "cats": [59],
+    "scriptSrc": [
+      "jquery(?:-([\\d.]+))?(?:\\.min)?\\.js\\;version:\\1"
+    ],
+    "js": {
+      "jQuery.fn.jquery": "^([\\d.]+)$\\;version:\\1"
+    }
+  },
+  "Bootstrap": {
+    "cats": [66],
+    "scriptSrc": [
+      "bootstrap(?:\\.bundle)?(?:\\.min)?\\.js",
+      "bootstrap@([\\d.]+)\\;version:\\1"
+    ],
+    "css": [
+      "bootstrap(?:\\.min)?\\.css"
+    ],
+    "js": {
+      "bootstrap.Modal": ""
+    }
+  },
+  "Tailwind CSS": {
+    "cats": [66],
+    "css": [
+      "tailwindcss",
+      "tailwind(?:\\.min)?\\.css"
+    ],
+    "html": [
+      "--tw-(?:ring|translate|shadow|gradient)"
+    ]
+  },
+  "Shopify": {
+    "cats": [6],
+    "headers": {
+      "X-ShopId": "",
+      "X-Shopify-Stage": "",
+      "Powered-By": "Shopify"
+    },
+    "cookies": {
+      "_shopify_y": "",
+      "_shopify_s": "",
+      "cart_sig": ""
+    },
+    "scriptSrc": [
+      "cdn\\.shopify\\.com"
+    ],
+    "network": [
+      "cdn\\.shopify\\.com",
+      "monorail-edge\\.shopifysvc\\.com"
+    ],
+    "js": {
+      "Shopify.theme": ""
+    },
+    "dns": {
+      "CNAME": "myshopify\\.com"
+    }
+  },
+  "Cloudflare": {
+    "cats": [31],
+    "headers": {
+      "Server": "^cloudflare$",
+      "CF-RAY": "",
+      "CF-Cache-Status": ""
+    },
+    "cookies": {
+      "__cf_bm": "",
+      "cf_clearance": ""
+    },
+    "dns": {
+      "NS": "ns\\.cloudflare\\.com"
+    }
+  },
+  "Google Analytics": {
+    "cats": [10],
+    "scriptSrc": [
+      "google-analytics\\.com/(?:analytics|ga)\\.js",
+      "googletagmanager\\.com/gtag/js\\?id=G-"
+    ],
+    "js": {
+      "gtag": "",
+      "ga": ""
+    }
+  },
+  "Google Tag Manager": {
+    "cats": [42],
+    "scriptSrc": [
+      "googletagmanager\\.com/gtm\\.js"
+    ],
+    "html": [
+      "GTM-[A-Z0-9]{4,10}"
+    ],
+    "js": {
+      "google_tag_manager": ""
+    }
+  },
+  "Laravel": {
+    "cats": [18],
+    "cookies": {
+      "laravel_session": "",
+      "XSRF-TOKEN": ""
+    },
+    "implies": ["PHP"]
+  },
+  "Django": {
+    "cats": [18],
+    "cookies": {
+      "csrftoken": "",
+      "sessionid": ""
+    },
+    "html": [
+      "csrfmiddlewaretoken"
+    ],
+    "implies": ["Python"]
+  },
+  "Python": {
+    "cats": [27]
+  },
+  "Node.js": {
+    "cats": [27]
+  },
+  "Ruby on Rails": {
+    "cats": [18],
+    "cookies": {
+      "_session_id": ""
+    },
+    "meta": {
+      "csrf-param": "^authenticity_token$"
+    }
+  },
+  "Stripe": {
+    "cats": [41],
+    "scriptSrc": [
+      "js\\.stripe\\.com/v([0-9]+)\\;version:\\1"
+    ],
+    "iframe": [
+      "js\\.stripe\\.com",
+      "hooks\\.stripe\\.com"
+    ],
+    "network": [
+      "api\\.stripe\\.com",
+      "m\\.stripe\\.network"
+    ],
+    "js": {
+      "Stripe": ""
+    }
+  },
+  "PayPal": {
+    "cats": [41],
+    "scriptSrc": [
+      "paypal\\.com/sdk/js",
+      "paypalobjects\\.com"
+    ],
+    "iframe": [
+      "paypal\\.com/smart/buttons",
+      "paypal\\.com"
+    ],
+    "network": [
+      "paypal\\.com",
+      "paypalobjects\\.com"
+    ],
+    "js": {
+      "paypal.Buttons": ""
+    }
+  },
+  "Drupal": {
+    "cats": [1],
+    "meta": {
+      "generator": "Drupal(?: ([\\d.]+))?\\;version:\\1"
+    },
+    "headers": {
+      "X-Generator": "Drupal(?: ([\\d.]+))?\\;version:\\1",
+      "X-Drupal-Cache": ""
+    },
+    "js": {
+      "Drupal.settings": ""
+    }
+  },
+  "Wix": {
+    "cats": [1],
+    "headers": {
+      "X-Wix-Request-Id": "",
+      "X-Wix-Published-Version": ""
+    },
+    "meta": {
+      "generator": "Wix\\.com"
+    },
+    "scriptSrc": [
+      "static\\.parastorage\\.com",
+      "static\\.wixstatic\\.com"
+    ]
+  },
+  "Webflow": {
+    "cats": [1],
+    "meta": {
+      "generator": "Webflow"
+    },
+    "html": [
+      "data-wf-site=",
+      "data-wf-page="
+    ],
+    "scriptSrc": [
+      "website-files\\.com"
+    ]
+  },
+  "Squarespace": {
+    "cats": [1],
+    "headers": {
+      "Server": "Squarespace"
+    },
+    "scriptSrc": [
+      "static1\\.squarespace\\.com",
+      "assets\\.squarespace\\.com"
+    ],
+    "js": {
+      "Static.SQUARESPACE_CONTEXT": ""
+    }
+  },
+  "Fastly": {
+    "cats": [31],
+    "headers": {
+      "X-Fastly-Request-ID": "",
+      "X-Served-By": "cache-",
+      "Via": "varnish"
+    }
+  },
+  "Amazon CloudFront": {
+    "cats": [31],
+    "headers": {
+      "X-Amz-Cf-Id": "",
+      "X-Amz-Cf-Pop": "",
+      "Via": "cloudfront\\.net"
+    }
+  }
+}
