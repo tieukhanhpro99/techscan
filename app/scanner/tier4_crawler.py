@@ -21,11 +21,11 @@ from app.security import SSRFError, sanitize_text, validate_url
 # Priority keywords for deep crawling (lower score = higher priority)
 _PRIORITY_RULES: list[tuple[int, str, str]] = [
     (1, "cart", r"/(cart|gio-hang|bag|basket)(/|$|\?)"),
-    (2, "checkout", r"/(checkout|thanh-toan|pay|pay-online|payment|donate|donation|invoice|billing|order|egift)(/|$|\?)"),
+    (2, "checkout", r"/(checkout|thanh-toan|pay|pay-online|payment|donate|donation|invoice|billing|order|egift|subscribe|subscription|start-free-trial|free-trial|trial|join)(/|$|\?)"),
     (3, "product", r"/(product|products|san-pham|item|items|p/|dp/|pd/|sku/)"),
     (4, "category", r"/(category|categories|collection|collections|catalog|danh-muc|shop-by-[^/]+|shop|store)(/|$|\?)"),
-    (5, "login", r"/(login|signin|sign-in|dang-nhap)(/|$|\?)"),
-    (6, "register", r"/(register|signup|sign-up|dang-ky)(/|$|\?)"),
+    (5, "login", r"/(login|signin|sign-in|dang-nhap|customer/account/login)(/|$|\?)"),
+    (6, "register", r"/(register|signup|sign-up|dang-ky|customer/account/create)(/|$|\?)"),
     (7, "pricing", r"/(pricing|plans|bang-gia|gia)(/|$|\?)"),
     (8, "contact", r"/(contact|lien-he|support|help)(/|$|\?)"),
     (9, "account", r"/(account|my-account|profile|tai-khoan)(/|$|\?)"),
@@ -596,11 +596,15 @@ async def run_safe_cart_probe(
             if await _try_find_atc(target_url, is_root=(idx_t == 0)):
                 break
 
-        # Step 1b: 1-hop Category -> Product drill-down if landing & direct product URLs had no ATC button
+        # Step 1b: Up to 2-hop Category -> Sub-category -> Product drill-down
         if not found_btn_handle and not direct_pay_detected and category_candidates and time.monotonic() < deadline:
+            visited_drill: set[str] = {root_url.rstrip("/")}
             for cat_url in category_candidates:
                 if time.monotonic() >= deadline or found_btn_handle:
                     break
+                if cat_url.rstrip("/") in visited_drill:
+                    continue
+                visited_drill.add(cat_url.rstrip("/"))
                 try:
                     await validate_url(cat_url, cache=session.dns_cache)
                     _resp = await page.goto(cat_url, wait_until="domcontentloaded", timeout=_remaining_ms())
@@ -630,8 +634,28 @@ async def run_safe_cart_probe(
                     )
                     emit(f"Cart probe: drilled category {cat_url} -> trying {len(drilled_products)} product(s)")
                     for p_url in drilled_products:
+                        if time.monotonic() >= deadline or found_btn_handle:
+                            break
+                        if p_url.rstrip("/") in visited_drill:
+                            continue
+                        visited_drill.add(p_url.rstrip("/"))
                         if await _try_find_atc(p_url, is_root=False):
                             break
+                        # Hop 2: if this candidate still has product cards (sub-category), try up to 2 leaf links
+                        if time.monotonic() < deadline:
+                            hop2_links = [
+                                u for u in await _extract_product_links_from_category(page, root_url, max_links=2)
+                                if u.rstrip("/") not in visited_drill
+                            ]
+                            for h2_url in hop2_links:
+                                if time.monotonic() >= deadline or found_btn_handle:
+                                    break
+                                visited_drill.add(h2_url.rstrip("/"))
+                                if await _try_find_atc(h2_url, is_root=False):
+                                    steps.append(
+                                        _step("drill_category_hop2", "ok", f"Reached leaf product via hop 2: {h2_url}", h2_url)
+                                    )
+                                    break
                 else:
                     steps.append(
                         _step("drill_category", "warning", f"No product links found on category page {cat_url}", cat_url)
@@ -682,6 +706,97 @@ async def run_safe_cart_probe(
                 if shot:
                     screenshots.append(shot)
             return _finish()
+
+        # Step 1d: Subscription / Free Trial / Plans CTA fallback (e.g. SaaS/streaming sites)
+        if not found_btn_handle and not direct_pay_detected and time.monotonic() < deadline:
+            trial_targets: list[str] = [
+                u for u, lbl in candidate_urls if lbl in {"checkout", "pricing"}
+            ][:2]
+            # Also look for safe CTA links on root page
+            if len(trial_targets) < 2:
+                try:
+                    await validate_url(root_url, cache=session.dns_cache)
+                    if page.url.rstrip("/") != root_url.rstrip("/"):
+                        await page.goto(root_url, wait_until="domcontentloaded", timeout=_remaining_ms())
+                    cta_links = await page.evaluate("""
+                        () => {
+                          const re = /(start\\s+free\\s+trial|subscribe|choose\\s+plan|see\\s+plans|get\\s+started|join\\s+now|đăng\\s*ký\\s*dùng\\s*thử|chọn\\s*gói)/i;
+                          const out = [];
+                          for (const a of Array.from(document.querySelectorAll('a[href]')).slice(0, 200)) {
+                            const txt = (a.innerText || a.textContent || '').trim();
+                            if (txt && re.test(txt) && /^https?:\\/\\//i.test(a.href)) {
+                              out.push({ text: txt.slice(0, 60), href: a.href });
+                            }
+                            if (out.length >= 4) break;
+                          }
+                          return out;
+                        }
+                    """)
+                    root_host = (parsed_root.hostname or "").lower().removeprefix("www.")
+                    for item in cta_links or []:
+                        href = str(item.get("href") or "")
+                        txt = str(item.get("text") or "")
+                        if is_forbidden_final_action(txt, {"href": href}, href):
+                            continue
+                        h = (urlparse(href).hostname or "").lower().removeprefix("www.")
+                        if h != root_host or href in trial_targets:
+                            continue
+                        trial_targets.append(href)
+                        if len(trial_targets) >= 2:
+                            break
+                except Exception:
+                    pass
+
+            for sub_url in trial_targets[:2]:
+                if time.monotonic() >= deadline:
+                    break
+                try:
+                    await validate_url(sub_url, cache=session.dns_cache)
+                    _resp = await page.goto(sub_url, wait_until="domcontentloaded", timeout=_remaining_ms())
+                    if _resp:
+                        last_status = _resp.status
+                        try:
+                            last_headers = await _resp.all_headers()
+                        except Exception:
+                            pass
+                    try:
+                        await page.wait_for_load_state("networkidle", timeout=3500)
+                    except Exception:
+                        pass
+                except Exception as exc:
+                    steps.append(_step("subscription_probe", "warning", f"Could not load {sub_url}: {exc}", sub_url))
+                    continue
+
+                has_pay_form = await _detect_direct_payment_form(page)
+                if has_pay_form:
+                    await _safely_probe_payment_method_tabs(page, steps)
+                sub_snap = await extract_page_snapshot(
+                    page,
+                    network_log=network_log,
+                    main_response_headers=last_headers,
+                    main_status=last_status,
+                    requested_url=sub_url,
+                    tier=4,
+                    js_probe_paths=js_probe_paths,
+                    dom_prop_rules=dom_prop_rules,
+                    payment_config_hits=payment_config_hits,
+                )
+                sub_snap["label"] = "checkout" if has_pay_form else "subscription"
+                captured_pages.append(sub_snap)
+                if has_pay_form:
+                    result["status"] = "checkout_reached"
+                    result["checkout_url"] = page.url
+                    result["hard_stop_triggered"] = True
+                    result["reason"] = (
+                        f"Reached subscription/trial payment step ({page.url}) and captured signals (Hard Stop enforced)."
+                    )
+                    steps.append(_step("hard_stop", "ok", result["reason"], page.url))
+                    if save_screenshots and screenshot_dir is not None:
+                        shot = await capture_screenshot(page, screenshot_dir, "cart_probe_checkout.jpg", "Subscription Step (Hard Stop)", page.url)
+                        if shot:
+                            screenshots.append(shot)
+                    return _finish()
+                steps.append(_step("subscription_probe", "ok", f"Inspected plan/trial page {page.url} (no direct payment form yet)", page.url))
 
         if not found_btn_handle or not chosen_product_url:
             result["status"] = "failed"

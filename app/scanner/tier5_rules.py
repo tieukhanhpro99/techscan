@@ -593,6 +593,7 @@ class RuleEngine:
         js_bundles: list[dict[str, str]] = signals.get("js_bundles") or []
 
         detected: dict[str, dict[str, Any]] = {}
+        csp_candidates: dict[str, dict[str, Any]] = {}
         matched_headers: set[str] = set()
         matched_cookies: set[str] = set()
         matched_domains: set[str] = set()
@@ -694,7 +695,8 @@ class RuleEngine:
                         str(favicon_mmh3), None, 90,
                     )
 
-            # Tier 2: CSP declared third-party domains
+            # Tier 2: CSP declared third-party domains (STRICT PRECISION MODE:
+            # store as separate candidates ONLY — never pollute primary technologies[])
             if csp_domains and (rule.network or rule.script_src or rule.iframe):
                 domain_pats = [*rule.network, *rule.script_src, *rule.iframe]
                 for csp_entry in csp_domains:
@@ -704,14 +706,39 @@ class RuleEngine:
                     for pat in domain_pats:
                         if pat.regex is None:
                             continue
-                        ok, ver, conf = _build_match_check(pat, csp_url)
+                        ok, _ver, _conf = _build_match_check(pat, csp_url)
                         if ok:
-                            matched_domains.add(_extract_base_host(csp_url))
-                            record_match(
-                                rule, 2, "csp_domain",
+                            cand = csp_candidates.get(rule.name)
+                            snip = sanitize_text(
                                 f"{csp_entry.get('directive', 'csp')}: {csp_entry.get('domain', csp_url)}",
-                                root_url, pat.raw, ver, min(conf, 75),
+                                160,
                             )
+                            if cand is None:
+                                cand = {
+                                    "name": rule.name,
+                                    "display_group": rule.display_group,
+                                    "categories": rule.categories,
+                                    "reason": "CSP whitelist only (not observed live)",
+                                    "signal_type": "csp_domain",
+                                    "confidence": 45,
+                                    "evidence": [],
+                                }
+                                csp_candidates[rule.name] = cand
+                            if len(cand["evidence"]) < 5 and not any(
+                                e["value_snippet"] == snip for e in cand["evidence"]
+                            ):
+                                cand["evidence"].append(
+                                    {
+                                        "tier": 2,
+                                        "signal_type": "csp_domain",
+                                        "pattern": sanitize_text(pat.raw, 140) if pat.raw else None,
+                                        "value_snippet": snip,
+                                        "page_url": root_url,
+                                        "direct": False,
+                                        "confidence": 45,
+                                        "seen_on_pages": 1,
+                                    }
+                                )
                             break
 
             # Tier 2: robots.txt
@@ -1119,6 +1146,45 @@ class RuleEngine:
                             direct=False,
                         )
 
+        # STRICT RUNTIME PROOF POLICY for Payment Providers:
+        # Move bundled-only / badge-only payment detections OUT of primary technologies[]
+        # into csp_or_bundled_candidates so only live/form/config-verified gateways appear as active!
+        live_payment_signals = {
+            "network", "iframe", "scriptSrc", "js", "xhr_payment_config",
+            "payment_form_action", "payment_link", "payment_form_option",
+            "header", "cookie", "url", "html", "probe",
+        }
+        non_live_candidates: dict[str, dict[str, Any]] = {}
+        for nm in list(detected.keys()):
+            item = detected[nm]
+            if item.get("display_group") != "Payment Providers":
+                continue
+            evs = item.get("evidence") or []
+            sigs = {str(e.get("signal_type") or "") for e in evs}
+            if not (sigs & live_payment_signals):
+                has_bundle = any("js_bundle" in s for s in sigs)
+                reason = (
+                    "Bundled in app JS (not triggered live)"
+                    if has_bundle
+                    else "UI payment badge only (no live SDK observed)"
+                )
+                sig_type = "js_bundle (supported)" if has_bundle else "payment_badge"
+                non_live_candidates[nm] = {
+                    "name": item["name"],
+                    "display_group": item["display_group"],
+                    "categories": item["categories"],
+                    "reason": reason,
+                    "signal_type": sig_type,
+                    "confidence": min(int(item.get("confidence") or 65), 75),
+                    "evidence": evs[:5],
+                }
+                detected.pop(nm, None)
+
+        # Keep CSP-only candidates that were NOT confirmed live in detected
+        for nm, cand in csp_candidates.items():
+            if nm not in detected and nm not in non_live_candidates:
+                non_live_candidates[nm] = cand
+
         # Excludes first: an excluded tech must not imply others.
         def _apply_excludes() -> None:
             excluded_now: set[str] = set()
@@ -1194,6 +1260,21 @@ class RuleEngine:
         for ex in excluded:
             detected.pop(ex, None)
 
+        # Assign verification_level to every detected technology
+        domain_verified_signals = {
+            "probe", "dns:TXT (verification)", "dns:TXT", "dns:MX",
+            "dns:NS", "dns:CNAME", "certIssuer",
+        }
+        for item in detected.values():
+            evs = item.get("evidence") or []
+            sigs = {str(e.get("signal_type") or "") for e in evs}
+            if sigs and sigs == {"implied"}:
+                item["verification_level"] = "inferred"
+            elif sigs and sigs.issubset(domain_verified_signals):
+                item["verification_level"] = "domain_verified"
+            else:
+                item["verification_level"] = "confirmed_live"
+
         technologies = sorted(
             detected.values(),
             key=lambda t: (DISPLAY_CATEGORIES.index(t["display_group"]) if t["display_group"] in DISPLAY_CATEGORIES else 99, -t["confidence"], t["name"].lower()),
@@ -1207,6 +1288,13 @@ class RuleEngine:
             matched_domains=matched_domains,
             matched_headers=matched_headers,
             matched_cookies=matched_cookies,
+        )
+        unmatched["csp_or_bundled_candidates"] = sorted(
+            non_live_candidates.values(),
+            key=lambda c: (
+                DISPLAY_CATEGORIES.index(c["display_group"]) if c["display_group"] in DISPLAY_CATEGORIES else 99,
+                c["name"].lower(),
+            ),
         )
         return technologies, unmatched
 
@@ -1420,10 +1508,11 @@ def _discover_unmatched_signals(
     from app.scanner.tier1_network import extract_apex_domain
 
     domain_stats: dict[str, dict[str, Any]] = {}
+    csp_only_stats: dict[str, dict[str, Any]] = {}
     interesting_headers: dict[str, dict[str, str]] = {}
     interesting_cookies: dict[str, dict[str, Any]] = {}
 
-    def add_domain(url: str, resource_type: str, page_url: str) -> None:
+    def _add_to_store(store: dict[str, dict[str, Any]], url: str, resource_type: str, page_url: str) -> None:
         host = _extract_base_host(url)
         if not host or _is_same_site(host, root_host):
             return
@@ -1432,7 +1521,7 @@ def _discover_unmatched_signals(
         if any(md and (host.endswith("." + md) or md.endswith("." + host)) for md in matched_domains):
             return
         apex = extract_apex_domain(host)
-        entry = domain_stats.setdefault(
+        entry = store.setdefault(
             apex,
             {
                 "domain": apex,
@@ -1455,13 +1544,13 @@ def _discover_unmatched_signals(
     for page in pages:
         page_url = str(page.get("url") or "")
         for req in page.get("network_requests") or []:
-            add_domain(str(req.get("url") or ""), str(req.get("resource_type") or "other"), page_url)
+            _add_to_store(domain_stats, str(req.get("url") or ""), str(req.get("resource_type") or "other"), page_url)
         for src in page.get("script_srcs") or []:
-            add_domain(src, "script", page_url)
+            _add_to_store(domain_stats, src, "script", page_url)
         for if_url in page.get("iframes") or []:
-            add_domain(if_url, "iframe", page_url)
+            _add_to_store(domain_stats, if_url, "iframe", page_url)
         for css_url in page.get("stylesheets") or []:
-            add_domain(css_url, "stylesheet", page_url)
+            _add_to_store(domain_stats, css_url, "stylesheet", page_url)
 
         for k, v in (page.get("headers") or {}).items():
             kl = k.lower()
@@ -1489,26 +1578,32 @@ def _discover_unmatched_signals(
 
     for csp in csp_domains or []:
         dom = str(csp.get("domain") or "")
-        if dom:
-            add_domain(f"https://{dom}/", f"csp:{csp.get('directive', 'src')}", "")
+        if not dom:
+            continue
+        apex = extract_apex_domain(_extract_base_host(f"https://{dom}/"))
+        if apex in domain_stats:
+            continue
+        _add_to_store(csp_only_stats, f"https://{dom}/", f"csp:{csp.get('directive', 'src')}", "")
 
-    unmatched_domains = [
-        {
-            "domain": d["domain"],
-            "subdomains": sorted(d["subdomains"])[:10],
-            "resource_types": sorted(d["resource_types"]),
-            "request_count": d["request_count"],
-            "sample_urls": d["sample_urls"],
-            "pages_seen": sorted(d["pages_seen"])[:5],
-            "probable_category": _classify_unknown_domain(
-                d["domain"], d["sample_urls"], d["resource_types"]
-            ),
-        }
-        for d in sorted(domain_stats.values(), key=lambda x: (-x["request_count"], x["domain"]))[:80]
-    ]
+    def _serialize_domains(store: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {
+                "domain": d["domain"],
+                "subdomains": sorted(d["subdomains"])[:10],
+                "resource_types": sorted(d["resource_types"]),
+                "request_count": d["request_count"],
+                "sample_urls": d["sample_urls"],
+                "pages_seen": sorted(d["pages_seen"])[:5],
+                "probable_category": _classify_unknown_domain(
+                    d["domain"], d["sample_urls"], d["resource_types"]
+                ),
+            }
+            for d in sorted(store.values(), key=lambda x: (-x["request_count"], x["domain"]))[:80]
+        ]
 
     return {
-        "unmatched_third_party_domains": unmatched_domains,
+        "unmatched_third_party_domains": _serialize_domains(domain_stats),
+        "csp_only_domains": _serialize_domains(csp_only_stats),
         "interesting_headers": list(interesting_headers.values())[:50],
         "interesting_cookies": list(interesting_cookies.values())[:50],
     }

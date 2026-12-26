@@ -50,6 +50,7 @@ def extract_platform_insights(
     csp_domains: list[dict[str, str]] | None = None,
     checkout_data: dict[str, Any] | None = None,
     technologies: list[dict[str, Any]] | None = None,
+    unmatched: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Derive deep platform-specific insights from already-collected signals."""
     insights: dict[str, Any] = {}
@@ -184,37 +185,55 @@ def extract_platform_insights(
     if checkout_data:
         insights["checkout_data"] = checkout_data
 
-    # Distinguish active/configured payment gateways vs bundled/badge-only mentions.
-    active_signal_types = {
-        "network", "iframe", "scriptSrc", "js", "xhr_payment_config", "probe",
-        "payment_form_action", "payment_link", "payment_form_option",
-        "header", "cookie", "url", "html",
-    }
-    bundled_signal_types = {"js_bundle (supported)", "js_bundle", "payment_badge", "csp_domain"}
+    # Distinguish confirmed live vs domain-verified vs CSP/bundled-only payment gateways.
+    _pay_form_ctx_re = re.compile(
+        r"(pay|payment|pay-online|payon|checkout|donate|donation|invoice|amount|billing|egift|method|gateway|cardnumber|cvv|vnp_)",
+        re.IGNORECASE,
+    )
     active_providers: list[str] = []
-    bundled_only: list[str] = []
+    domain_verified_providers: list[str] = []
     for tech in technologies or []:
         if tech.get("display_group") != "Payment Providers":
             continue
-        evs = tech.get("evidence") or []
-        sigs = {str(e.get("signal_type") or "") for e in evs}
         name = str(tech.get("name") or "")
         if not name:
             continue
-        if sigs & active_signal_types:
+        vlevel = tech.get("verification_level")
+        if not vlevel:
+            sigs = {str(e.get("signal_type") or "") for e in (tech.get("evidence") or [])}
+            if sigs and sigs.issubset({"probe", "dns:TXT (verification)", "dns:TXT", "dns:MX", "dns:NS", "dns:CNAME", "certIssuer"}):
+                vlevel = "domain_verified"
+            else:
+                vlevel = "confirmed_live"
+        if vlevel == "domain_verified":
+            domain_verified_providers.append(name)
+        elif vlevel == "confirmed_live":
             active_providers.append(name)
-        elif sigs and sigs.issubset(bundled_signal_types | {"implied"}):
-            bundled_only.append(name)
 
-    payment_forms_count = sum(
-        len((p.get("payment_forms") or {}).get("forms") or [])
-        for p in pages
-        if (p.get("payment_forms") or {}).get("forms")
-    )
-    if active_providers or bundled_only or payment_forms_count:
+    bundled_or_csp_only = [
+        {"name": str(c.get("name") or ""), "reason": str(c.get("reason") or "Not observed live")}
+        for c in (unmatched or {}).get("csp_or_bundled_candidates") or []
+        if c.get("display_group") == "Payment Providers" and c.get("name")
+    ]
+
+    payment_forms_count = 0
+    for p in pages:
+        for form in (p.get("payment_forms") or {}).get("forms") or []:
+            fields = form.get("fields") or []
+            ctx = " ".join([
+                str(form.get("action") or ""),
+                str(form.get("id") or ""),
+                str(form.get("class") or ""),
+                " ".join(str(f.get("name") or "") + " " + str(f.get("id") or "") for f in fields),
+            ])
+            if _pay_form_ctx_re.search(ctx):
+                payment_forms_count += 1
+
+    if active_providers or domain_verified_providers or bundled_or_csp_only or payment_forms_count:
         insights["payment_summary"] = {
             "active_providers": sorted(dict.fromkeys(active_providers)),
-            "bundled_or_badge_only": sorted(dict.fromkeys(bundled_only)),
+            "domain_verified_providers": sorted(dict.fromkeys(domain_verified_providers)),
+            "bundled_or_csp_only": bundled_or_csp_only,
             "payment_forms_count": payment_forms_count,
         }
 

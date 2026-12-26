@@ -32,11 +32,35 @@ def test_detect_challenges_and_blocks():
     )
     assert "DataDome" in dd
 
+    # Passive Akamai / PX sensor cookies on HTTP 200 full HTML must NOT be flagged as blocking challenges
+    passive_200 = detect_challenges(
+        status_code=200,
+        headers={},
+        cookies=[{"name": "_abck"}, {"name": "bm_sz"}, {"name": "_px3"}],
+        html="<html><body>" + ("x" * 20_000) + "</body></html>",
+        title="Shop Home",
+        network_urls=[],
+        iframe_urls=[],
+    )
+    assert passive_200 == []
+
+    # Active blocks (403 / _sec/verify / press & hold) MUST be flagged
+    active_akamai = detect_challenges(
+        status_code=403,
+        headers={"server": "AkamaiGHost"},
+        cookies=[{"name": "_abck"}],
+        html="<html><title>Access Denied</title></html>",
+        title="Access Denied",
+        network_urls=[],
+        iframe_urls=[],
+    )
+    assert "Akamai Bot Manager" in active_akamai
+
     captchas = detect_challenges(
         status_code=200,
         headers={},
-        cookies=[{"name": "_abck"}, {"name": "_px3"}],
-        html='<div class="g-recaptcha"></div><div class="h-captcha"></div>',
+        cookies=[],
+        html='<div class="g-recaptcha"></div><div class="h-captcha"></div>Press & Hold',
         title="Shop",
         network_urls=[
             "https://challenges.cloudflare.com/turnstile/v0/api.js",
@@ -47,7 +71,6 @@ def test_detect_challenges_and_blocks():
         iframe_urls=["https://www.google.com/recaptcha/api2/anchor"],
     )
     for expected in (
-        "Akamai Bot Manager",
         "PerimeterX / HUMAN",
         "Cloudflare Turnstile",
         "Google reCAPTCHA",

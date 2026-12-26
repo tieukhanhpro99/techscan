@@ -183,38 +183,133 @@ def test_rule_engine_payment_forms_bundles_xhr_and_new_gateways():
     techs, _ = engine.analyze(signals)
     by_name = {t["name"]: t for t in techs}
 
-    # Direct form option
+    # Direct form option -> primary technologies[] with confirmed_live
     assert "PayPal" in by_name
+    assert by_name["PayPal"]["verification_level"] == "confirmed_live"
     assert any(e["signal_type"] == "payment_form_option" for e in by_name["PayPal"]["evidence"])
 
-    # Active XHR config hit
+    # Active XHR config hit -> primary technologies[] with confirmed_live
     assert "CardConnect / CardPointe" in by_name
+    assert by_name["CardConnect / CardPointe"]["verification_level"] == "confirmed_live"
     assert any(e["signal_type"] == "xhr_payment_config" and e["confidence"] >= 90 for e in by_name["CardConnect / CardPointe"]["evidence"])
 
-    # Bundled-only gateways marked clearly with <= 75% confidence
+    # Bundled-only gateways moved OUT of primary technologies[] into csp_or_bundled_candidates!
+    _, unmatched_res = engine.analyze(signals)
+    cand_by_name = {c["name"]: c for c in unmatched_res["csp_or_bundled_candidates"]}
     for bundled_name in ("Worldpay / Vantiv", "Adyen", "Stax / Fattmerchant", "MeevoPay"):
-        assert bundled_name in by_name, f"Missing bundled gateway: {bundled_name}"
-        evs = by_name[bundled_name]["evidence"]
-        assert any(e["signal_type"] == "js_bundle (supported)" for e in evs)
-        assert by_name[bundled_name]["confidence"] <= 75
+        assert bundled_name not in by_name, f"Bundled-only gateway should not pollute primary techs: {bundled_name}"
+        assert bundled_name in cand_by_name, f"Missing bundled gateway candidate: {bundled_name}"
+        assert cand_by_name[bundled_name]["signal_type"] == "js_bundle (supported)"
+        assert cand_by_name[bundled_name]["confidence"] <= 75
 
-    # Newly added gateways via network
+    # Newly added gateways via network -> primary technologies[]
     for gw in ("CyberSource", "Affirm", "NMI", "Xendit", "Midtrans", "Payoo"):
         assert gw in by_name, f"Missing gateway: {gw}"
 
-    # Platform Insights breakdown: Active vs Bundled-only
+    # Platform Insights breakdown: Confirmed Active vs Bundled/CSP-only
     insights = extract_platform_insights(
         root_url="https://shop.example/pay-online",
         pages=signals["pages"],
         probes=[],
         technologies=techs,
+        unmatched=unmatched_res,
     )
     ps = insights["payment_summary"]
     assert "CardConnect / CardPointe" in ps["active_providers"]
     assert "PayPal" in ps["active_providers"]
-    assert "MeevoPay" in ps["bundled_or_badge_only"]
-    assert "Stax / Fattmerchant" in ps["bundled_or_badge_only"]
+    bundled_names = {x["name"] for x in ps["bundled_or_csp_only"]}
+    assert "MeevoPay" in bundled_names
+    assert "Stax / Fattmerchant" in bundled_names
     assert ps["payment_forms_count"] == 1
+
+
+def test_magento_precision_mode_filters_csp_and_detects_lazy_recaptcha_and_fraud():
+    engine = _load_engine()
+    signals = {
+        "root_url": "https://plus.thegreatcourses.com/",
+        "csp_domains": [
+            {"directive": "frame-src", "domain": "braintreegateway.com", "url": "https://braintreegateway.com/"},
+            {"directive": "frame-src", "domain": "js.mollie.com", "url": "https://js.mollie.com/"},
+            {"directive": "frame-src", "domain": "worldpay.com", "url": "https://worldpay.com/"},
+            {"directive": "frame-src", "domain": "zuora.com", "url": "https://zuora.com/"},
+            {"directive": "frame-src", "domain": "www.paypal.com", "url": "https://www.paypal.com/"},
+            {"directive": "frame-src", "domain": "geostag.cardinalcommerce.com", "url": "https://geostag.cardinalcommerce.com/"},
+            {"directive": "script-src", "domain": "unused-vendor.example", "url": "https://unused-vendor.example/"},
+        ],
+        "pages": [
+            {
+                "url": "https://plus.thegreatcourses.com/",
+                "tier": 3,
+                "headers": {},
+                "cookies": [{"name": "_abck"}, {"name": "bm_sz"}],
+                "meta": {},
+                "html": "<html><body>Stream courses</body></html>",
+                "script_srcs": [
+                    "https://plus.thegreatcourses.com/static/Magento_ReCaptchaWebapiUi/js/jquery-mixin.js",
+                    "https://cdn.sift.com/s.js",
+                ],
+                "stylesheets": [],
+                "iframes": [],
+                "network_requests": [
+                    {"url": "https://cdn.live-widget.example/app.js", "resource_type": "script"},
+                ],
+                "js_globals": {},
+                "payment_forms": {
+                    "forms": [
+                        {
+                            "action": "https://plus.thegreatcourses.com/newsletter",
+                            "id": "nl",
+                            "class": "newsletter-form",
+                            "method": "post",
+                            "fields": [{"tag": "input", "type": "email", "name": "email", "id": "", "value": "", "label": ""}],
+                        }
+                    ],
+                    "payLinks": [],
+                    "badges": [],
+                },
+            }
+        ],
+    }
+
+    techs, unmatched = engine.analyze(signals)
+    by_name = {t["name"]: t for t in techs}
+    payments = [t["name"] for t in techs if t["display_group"] == "Payment Providers"]
+    # ZERO fake CSP-only payment providers in primary list!
+    assert payments == []
+
+    # All 5 payment providers + CardinalCommerce cleanly isolated in csp_or_bundled_candidates
+    cand_names = {c["name"] for c in unmatched["csp_or_bundled_candidates"]}
+    for expected in ("Braintree", "Mollie", "Worldpay / Vantiv", "Zuora", "PayPal", "CardinalCommerce (3DS)"):
+        assert expected in cand_names
+
+    # Anti-bot / lazy reCAPTCHA / Fraud detected live
+    assert "Akamai Bot Manager" in by_name
+    assert "Google reCAPTCHA (Lazy / Module)" in by_name
+    assert "Sift" in by_name
+
+    # Unmatched third-party domains contains ONLY live requests (NO CSP-only domains!)
+    live_domains = {d["domain"] for d in unmatched["unmatched_third_party_domains"]}
+    csp_only = {d["domain"] for d in unmatched["csp_only_domains"]}
+    assert "live-widget.example" in live_domains
+    assert "unused-vendor.example" not in live_domains
+    assert "unused-vendor.example" in csp_only
+
+    # Newsletter form is NOT counted as a payment form
+    insights = extract_platform_insights(
+        root_url="https://plus.thegreatcourses.com/",
+        pages=signals["pages"],
+        probes=[],
+        technologies=techs,
+        unmatched=unmatched,
+    )
+    assert insights["payment_summary"]["payment_forms_count"] == 0
+
+    # When exact reCAPTCHA Enterprise also loads, generic lazy module is excluded
+    signals["pages"][0]["script_srcs"].append("https://www.google.com/recaptcha/enterprise.js?render=abc")
+    techs2, _ = engine.analyze(signals)
+    names2 = {t["name"] for t in techs2}
+    assert "Google reCAPTCHA Enterprise" in names2
+    assert "Google reCAPTCHA (Lazy / Module)" not in names2
 
 
 def test_charityengine_detected_by_url():

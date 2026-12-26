@@ -62,6 +62,24 @@ function TechCard({ tech }: { tech: TechMatch }) {
             >
               {tech.rule_source}
             </span>
+            {(tech.display_group === 'Payment Providers' || tech.display_group === 'Anti-bot & CAPTCHA') &&
+              tech.verification_level && (
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                    tech.verification_level === 'confirmed_live'
+                      ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                      : tech.verification_level === 'domain_verified'
+                      ? 'border-cyan-500/30 bg-cyan-500/15 text-cyan-300'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                  }`}
+                >
+                  {tech.verification_level === 'confirmed_live'
+                    ? 'Live'
+                    : tech.verification_level === 'domain_verified'
+                    ? 'Domain Verified'
+                    : 'Inferred'}
+                </span>
+              )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
             <span>Confidence {tech.confidence}%</span>
@@ -153,6 +171,8 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
   const [ruleCategory, setRuleCategory] = useState('Analytics & Chat')
   const [ruleSaving, setRuleSaving] = useState(false)
   const [ruleMsg, setRuleMsg] = useState<string | null>(null)
+  const [showCandidates, setShowCandidates] = useState(false)
+  const [showCspDomains, setShowCspDomains] = useState(false)
 
   // Always call hooks unconditionally before any early return.
   const filteredNetwork = useMemo(() => {
@@ -454,23 +474,33 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
                 {(() => {
                   const ps = report.platform_insights?.payment_summary as {
                     active_providers?: string[]
+                    domain_verified_providers?: string[]
+                    bundled_or_csp_only?: ({ name: string; reason: string } | string)[]
                     bundled_or_badge_only?: string[]
                     payment_forms_count?: number
                   } | undefined
-                  if (!ps || (!ps.active_providers?.length && !ps.bundled_or_badge_only?.length)) return null
+                  const bundledList = (ps?.bundled_or_csp_only || []).map((x) =>
+                    typeof x === 'string' ? { name: x, reason: 'Not observed live' } : x
+                  )
+                  const hasAny =
+                    (ps?.active_providers?.length || 0) > 0 ||
+                    (ps?.domain_verified_providers?.length || 0) > 0 ||
+                    bundledList.length > 0 ||
+                    (ps?.bundled_or_badge_only?.length || 0) > 0
+                  if (!ps || !hasAny) return null
                   return (
                     <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 md:col-span-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="font-semibold text-slate-200">Payment Gateways Breakdown</div>
                         {typeof ps.payment_forms_count === 'number' && ps.payment_forms_count > 0 && (
                           <span className="font-mono text-[10px] text-slate-400">
-                            {ps.payment_forms_count} form(s) inspected
+                            {ps.payment_forms_count} payment form(s) inspected
                           </span>
                         )}
                       </div>
                       {ps.active_providers && ps.active_providers.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] uppercase tracking-wide text-emerald-400">Active / Configured:</span>
+                          <span className="text-[10px] uppercase tracking-wide text-emerald-400">Confirmed Active:</span>
                           {ps.active_providers.map((p) => (
                             <span key={p} className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                               {p}
@@ -478,12 +508,26 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
                           ))}
                         </div>
                       )}
-                      {ps.bundled_or_badge_only && ps.bundled_or_badge_only.length > 0 && (
+                      {ps.domain_verified_providers && ps.domain_verified_providers.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] uppercase tracking-wide text-amber-400">Bundled / Badge-only (not yet triggered):</span>
-                          {ps.bundled_or_badge_only.map((p) => (
-                            <span key={p} className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200">
+                          <span className="text-[10px] uppercase tracking-wide text-cyan-400">Domain Verified:</span>
+                          {ps.domain_verified_providers.map((p) => (
+                            <span key={p} className="rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2 py-0.5 text-[11px] text-cyan-200">
                               {p}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {bundledList.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] uppercase tracking-wide text-amber-400">CSP Whitelisted / Bundled (not observed live):</span>
+                          {bundledList.map((item) => (
+                            <span
+                              key={item.name}
+                              title={item.reason}
+                              className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200"
+                            >
+                              {item.name}
                             </span>
                           ))}
                         </div>
@@ -634,6 +678,57 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
               ))}
             </div>
           )}
+
+          {/* Collapsed by default: CSP Whitelisted / Bundled-only candidates */}
+          {(report.unmatched_signals.csp_or_bundled_candidates?.length || 0) > 0 && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+              <button
+                type="button"
+                onClick={() => setShowCandidates((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div className="flex items-center gap-2">
+                  {showCandidates ? (
+                    <ChevronDown className="h-4 w-4 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  )}
+                  <h3 className="text-sm font-semibold text-slate-300">
+                    CSP Whitelisted / Bundled Only (Not observed live)
+                  </h3>
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] text-amber-300">
+                    {report.unmatched_signals.csp_or_bundled_candidates!.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  {showCandidates ? 'Hide' : 'Click to inspect'}
+                </span>
+              </button>
+              {showCandidates && (
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  {report.unmatched_signals.csp_or_bundled_candidates!.map((c) => (
+                    <div
+                      key={`${c.display_group}:${c.name}`}
+                      className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-semibold text-slate-200">{c.name}</span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                          {c.display_group}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-amber-300/90">{c.reason}</div>
+                      {c.evidence && c.evidence[0] && (
+                        <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
+                          {c.evidence[0].value_snippet}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -769,6 +864,47 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
               )}
             </div>
           </div>
+
+          {/* Collapsed by default: CSP-Only Whitelisted Domains */}
+          {(report.unmatched_signals.csp_only_domains?.length || 0) > 0 && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+              <button
+                type="button"
+                onClick={() => setShowCspDomains((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div className="flex items-center gap-2">
+                  {showCspDomains ? (
+                    <ChevronDown className="h-4 w-4 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  )}
+                  <h3 className="text-sm font-semibold text-slate-300">
+                    CSP-Only Whitelisted Domains (Never requested by browser)
+                  </h3>
+                  <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                    {report.unmatched_signals.csp_only_domains!.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  {showCspDomains ? 'Hide' : 'Click to inspect'}
+                </span>
+              </button>
+              {showCspDomains && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {report.unmatched_signals.csp_only_domains!.map((d) => (
+                    <span
+                      key={d.domain}
+                      title={(d.resource_types || []).join(', ')}
+                      className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-[11px] text-slate-400"
+                    >
+                      {d.domain}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

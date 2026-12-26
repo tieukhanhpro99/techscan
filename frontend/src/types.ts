@@ -42,6 +42,7 @@ export interface TechMatch {
   version: string | null
   confidence: number
   rule_source: 'community' | 'custom' | 'merged'
+  verification_level?: 'confirmed_live' | 'domain_verified' | 'inferred'
   implied_by: string[]
   evidence: EvidenceItem[]
 }
@@ -56,10 +57,22 @@ export interface UnmatchedDomain {
   probable_category?: string
 }
 
+export interface CandidateTech {
+  name: string
+  display_group: string
+  categories: string[]
+  reason: string
+  signal_type: string
+  confidence: number
+  evidence?: EvidenceItem[]
+}
+
 export interface UnmatchedSignals {
   unmatched_third_party_domains: UnmatchedDomain[]
   interesting_headers: { name: string; value: string; page_url: string }[]
   interesting_cookies: { name: string; secure: boolean; http_only: boolean; page_url: string }[]
+  csp_or_bundled_candidates?: CandidateTech[]
+  csp_only_domains?: UnmatchedDomain[]
 }
 
 export interface CartProbeStep {

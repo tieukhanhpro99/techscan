@@ -496,6 +496,7 @@
   "Akamai Bot Manager": {
     "categories": ["Anti-bot & CAPTCHA"],
     "cookies": { "_abck": "", "bm_sz": "", "bm_sv": "", "ak_bmsc": "" },
+    "scriptSrc": ["/_sec/cp_challenge/", "/_bm/_data", "akam/13/"],
     "html": ["_sec/verify", "akam/13/"],
     "implies": ["Akamai"]
   },
@@ -526,6 +527,10 @@
     "html": ["class=\"cf-turnstile\"", "data-sitekey"],
     "js": { "turnstile": "" }
   },
+  "Google reCAPTCHA (Lazy / Module)": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["Magento_ReCaptcha[A-Za-z0-9_]*/js/", "recaptcha.*mixin"]
+  },
   "Google reCAPTCHA v2": {
     "categories": ["Anti-bot & CAPTCHA"],
     "scriptSrc": [
@@ -536,14 +541,14 @@
       "(?:google\\.com|recaptcha\\.net)/recaptcha/api2/bframe"
     ],
     "html": ["class=[\"'][^\"']*\\bg-recaptcha\\b"],
-    "excludes": ["reCAPTCHA"]
+    "excludes": ["reCAPTCHA", "Google reCAPTCHA (Lazy / Module)"]
   },
   "Google reCAPTCHA v3": {
     "categories": ["Anti-bot & CAPTCHA"],
     "scriptSrc": [
       "(?:google\\.com|recaptcha\\.net)/recaptcha/api\\.js\\?[^\"']*render=(?!explicit)[A-Za-z0-9_-]{20,}"
     ],
-    "excludes": ["reCAPTCHA"]
+    "excludes": ["reCAPTCHA", "Google reCAPTCHA (Lazy / Module)"]
   },
   "Google reCAPTCHA Enterprise": {
     "categories": ["Anti-bot & CAPTCHA"],
@@ -551,7 +556,65 @@
     "iframe": ["(?:google\\.com|recaptcha\\.net)/recaptcha/enterprise/"],
     "network": ["/recaptcha/enterprise/"],
     "js": { "grecaptcha.enterprise": "" },
-    "excludes": ["reCAPTCHA", "Google reCAPTCHA v2", "Google reCAPTCHA v3"]
+    "excludes": ["reCAPTCHA", "Google reCAPTCHA v2", "Google reCAPTCHA v3", "Google reCAPTCHA (Lazy / Module)"]
+  },
+  "CardinalCommerce (3DS)": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["songbird\\.cardinalcommerce\\.com", "centinelapi\\.cardinalcommerce\\.com", "geoapi\\.cardinalcommerce\\.com"],
+    "iframe": ["cardinalcommerce\\.com"],
+    "network": ["cardinalcommerce\\.com"],
+    "js": { "Cardinal": "" }
+  },
+  "Sift": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["cdn\\.siftscience\\.com/s\\.js", "cdn\\.sift\\.com/s\\.js"],
+    "network": ["beacon\\.sift\\.com", "siftscience\\.com"],
+    "js": { "_sift": "" }
+  },
+  "Forter": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["cdn[0-9a-z-]*\\.forter\\.com"],
+    "network": ["forter\\.com"],
+    "js": { "ftr__startScriptLoad": "" }
+  },
+  "Riskified": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["beacon\\.riskified\\.com"],
+    "network": ["beacon\\.riskified\\.com", "riskified\\.com"],
+    "js": { "RISKX": "" }
+  },
+  "Signifyd": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["cdn-scripts\\.signifyd\\.com/api/script-tag\\.js"],
+    "network": ["signifyd\\.com"],
+    "js": { "SIGNIFYD_GLOBAL": "" }
+  },
+  "Kount": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["ssl\\.kaptcha\\.com", "kount\\.net"],
+    "network": ["ssl\\.kaptcha\\.com", "kount\\.net"],
+    "js": { "ka.ClientSDK": "" }
+  },
+  "ThreatMetrix (LexisNexis)": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["h\\.online-metrix\\.net"],
+    "iframe": ["h\\.online-metrix\\.net"],
+    "network": ["online-metrix\\.net"]
+  },
+  "Accertify": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["accertify\\.net", "inauth\\.com"],
+    "network": ["accertify\\.net", "inauth\\.com"]
+  },
+  "NoFraud": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["services\\.nofraud\\.com/js/"],
+    "network": ["services\\.nofraud\\.com"]
+  },
+  "MaxMind minFraud": {
+    "categories": ["Anti-bot & CAPTCHA"],
+    "scriptSrc": ["device\\.maxmind\\.com/js/device\\.js"],
+    "network": ["device\\.maxmind\\.com"]
   },
   "hCaptcha": {
     "categories": ["Anti-bot & CAPTCHA"],

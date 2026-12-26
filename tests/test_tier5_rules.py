@@ -255,7 +255,9 @@ def test_netflix_recaptcha_enterprise_and_false_positive_regression():
         assert by_name["Canva"]["confidence"] <= 70
 
         # New smart recon signals work!
-        assert "VNPay" in names  # from CSP domain
+        assert "VNPay" not in names  # CSP-only must NOT pollute primary technologies[]
+        cand_names = {c["name"] for c in unmatched["csp_or_bundled_candidates"]}
+        assert "VNPay" in cand_names
         assert "WordPress" in names  # from favicon_mmh3
         assert "TanStack Query" in names  # from JS bundle
         assert "Meta Pixel" in names

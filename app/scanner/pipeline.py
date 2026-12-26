@@ -140,6 +140,16 @@ class ScanPipeline:
                     return self._build_failed_report(job_id, req, domain, created_at, started, f"SSRF blocked during redirect: {exc}")
 
             final_url = tier2_res.get("final_url") or req.url
+            req_path = urlparse(req.url).path.rstrip("/")
+            final_path = urlparse(final_url).path.rstrip("/")
+            if req_path and (
+                not final_path
+                or any(k in final_path.lower() for k in ("/login", "/signin", "/account/login"))
+            ):
+                warnings.append(
+                    f"Requested path '{req_path}' redirected to '{final_path or '/'}' "
+                    "(likely requires authentication). Detected signals reflect the destination page."
+                )
             t2_html_sigs = tier2_res.get("html_signals") or {}
             pages_for_rules: list[dict[str, Any]] = [
                 {
@@ -486,6 +496,7 @@ class ScanPipeline:
                 csp_domains=csp_domains,
                 checkout_data=cart_probe_result.get("detected_checkout_data"),
                 technologies=technologies,
+                unmatched=unmatched,
             )
 
             grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -727,20 +738,39 @@ _BLOCKING_CHALLENGE_KEYWORDS = (
 )
 
 
+_INTERSTITIAL_MARKERS = (
+    "just a moment",
+    "attention required",
+    "captcha-delivery",
+    "press & hold",
+    "_incapsula_resource",
+    "_sec/verify",
+    "sucuri website firewall",
+    "cf_chl_opt",
+)
+
+
 def _has_blocking_challenge(
     challenges: list[str],
     status_code: int | None,
     html: str,
 ) -> bool:
-    """Distinguish blocking WAF/interstitial challenges from passive embedded CAPTCHA widgets."""
+    """Distinguish blocking WAF/interstitial challenges from passive embedded CAPTCHAs/sensors."""
     if not challenges:
+        return False
+    html_low = (html or "").lower()
+    if (
+        status_code == 200
+        and len(html_low) >= 15_000
+        and not any(m in html_low for m in _INTERSTITIAL_MARKERS)
+    ):
         return False
     low_challenges = [c.lower() for c in challenges]
     if any(k in lc for lc in low_challenges for k in _BLOCKING_CHALLENGE_KEYWORDS):
         return True
     if status_code in {403, 429, 503}:
         return True
-    return len(html or "") < 4000
+    return len(html_low) < 4000
 
 
 def _summarize_page(page: dict[str, Any]) -> dict[str, Any]:

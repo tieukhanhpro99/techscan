@@ -86,6 +86,7 @@ class TechMatch(BaseModel):
     version: str | None = None
     confidence: int = Field(ge=0, le=100)
     rule_source: Literal["community", "custom", "merged"]
+    verification_level: Literal["confirmed_live", "domain_verified", "inferred"] = "confirmed_live"
     implied_by: list[str] = Field(default_factory=list)
     evidence: list[EvidenceItem] = Field(default_factory=list)
 
@@ -113,6 +114,8 @@ class UnmatchedSignals(BaseModel):
     unmatched_third_party_domains: list[UnmatchedDomain] = Field(default_factory=list)
     interesting_headers: list[dict[str, str]] = Field(default_factory=list)
     interesting_cookies: list[dict[str, Any]] = Field(default_factory=list)
+    csp_or_bundled_candidates: list[dict[str, Any]] = Field(default_factory=list)
+    csp_only_domains: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CartProbeStep(BaseModel):

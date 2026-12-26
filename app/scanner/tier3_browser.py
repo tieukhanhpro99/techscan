@@ -457,39 +457,48 @@ def detect_challenges(
     ):
         add("Cloudflare Turnstile")
 
-    # DataDome
+    # DataDome (active challenge only — passive cookies on HTTP 200 are reported via Tier 5 rules)
     if (
-        "x-datadome" in h
-        or "datadome" in cookie_names
-        or "captcha-delivery.com" in all_urls
+        "captcha-delivery.com" in all_urls
         or "captcha-delivery.com" in html_low
-        or "dd.datadome" in html_low
+        or (status_code in {403, 429} and ("x-datadome" in h or "datadome" in cookie_names))
     ):
         add("DataDome")
 
-    # Akamai Bot Manager
+    # Akamai Bot Manager (active challenge only — _abck/bm_sz on HTTP 200 are passive sensor cookies)
     if (
-        "_abck" in cookie_names
-        or "bm_sz" in cookie_names
-        or "_sec/verify" in html_low
-        or ("akamai" in h.get("server", "") and status_code in {403, 429})
+        "_sec/verify" in html_low
+        or "/_sec/cp_challenge" in all_urls
+        or ("access denied" in title_low and ("akamai" in h.get("server", "") or "_abck" in cookie_names))
+        or (
+            status_code in {403, 429, 503}
+            and ("akamai" in h.get("server", "") or "_abck" in cookie_names or "bm_sz" in cookie_names)
+        )
     ):
         add("Akamai Bot Manager")
 
-    # PerimeterX / HUMAN
+    # PerimeterX / HUMAN (active challenge only)
     if (
-        any(c.startswith("_px") for c in cookie_names)
-        or "perimeterx.net" in all_urls
-        or "px-cloud.net" in all_urls
-        or "press & hold" in html_low
+        "press & hold" in html_low
+        or "captcha.px-cdn.net" in all_urls
+        or (
+            status_code in {403, 429}
+            and (
+                any(c.startswith("_px") for c in cookie_names)
+                or "perimeterx.net" in all_urls
+                or "px-cloud.net" in all_urls
+            )
+        )
     ):
         add("PerimeterX / HUMAN")
 
-    # Imperva / Incapsula
+    # Imperva / Incapsula (active challenge only)
     if (
         "/_incapsula_resource" in html_low
-        or any(c.startswith(("visid_incap_", "incap_ses_")) for c in cookie_names)
-        or ("x-iinfo" in h and status_code in {403, 429})
+        or (
+            status_code in {403, 429}
+            and ("x-iinfo" in h or any(c.startswith(("visid_incap_", "incap_ses_")) for c in cookie_names))
+        )
     ):
         add("Imperva / Incapsula")
 
@@ -497,16 +506,16 @@ def detect_challenges(
     if (
         "sucuri website firewall" in html_low
         or ("x-sucuri-id" in h and status_code in {403, 503})
-        or "sucuri_cloudproxy_uuid_" in cookie_names
+        or (status_code in {403, 503} and "sucuri_cloudproxy_uuid_" in cookie_names)
     ):
         add("Sucuri WAF")
 
-    # AWS WAF
+    # AWS WAF (active challenge/block only)
     if (
         h.get("x-amzn-waf-action") in {"challenge", "captcha", "block"}
         or "token.awswaf.com" in all_urls
-        or "awswaf.com" in html_low
-        or "aws-waf-token" in cookie_names
+        or "awswaf.com/challenge" in html_low
+        or (status_code in {403, 405, 429} and "aws-waf-token" in cookie_names)
     ):
         add("AWS WAF")
 
