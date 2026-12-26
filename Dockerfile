@@ -19,7 +19,9 @@ COPY requirements.txt ./
 # (Firefox-based, large download). Default off: stealth mode then falls back
 # to Playwright Chromium with reduced-automation flags (also on ARM64).
 ARG INSTALL_CAMOUFOX=false
-RUN pip install --no-cache-dir -r requirements.txt \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install --no-cache-dir -r requirements.txt \
     && if [ "$INSTALL_CAMOUFOX" = "true" ]; then pip install --no-cache-dir camoufox && camoufox fetch; fi \
     && playwright install --with-deps chromium \
     && pip uninstall -y pytest pytest-asyncio \
