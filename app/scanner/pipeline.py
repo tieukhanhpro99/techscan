@@ -178,6 +178,11 @@ class ScanPipeline:
                 network_urls=[],
                 iframe_urls=t2_html_sigs.get("iframes") or [],
             )
+            pages_for_rules[0]["is_blocked_page"] = is_hard_block_page(
+                tier2_res.get("status_code"),
+                all_challenges,
+                tier2_res.get("html") or "",
+            )
 
             self.event_bus.publish(
                 job_id,
@@ -497,6 +502,8 @@ class ScanPipeline:
                 checkout_data=cart_probe_result.get("detected_checkout_data"),
                 technologies=technologies,
                 unmatched=unmatched,
+                dns=dns_res,
+                headers=tier2_res.get("headers") or {},
             )
 
             grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)

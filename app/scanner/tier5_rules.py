@@ -785,6 +785,12 @@ class RuleEngine:
 
             # Per-page signals (Tier 2 HTTP root + Tier 3 browser + Tier 4 crawled/cart pages)
             for page in pages:
+                is_blocked = bool(page.get("is_blocked_page"))
+                # On WAF/403 block pages, NEVER evaluate app-level rules (Frontend/CMS/Payment)
+                # against the block HTML or URL — only edge CDN/WAF and Anti-bot/CAPTCHA!
+                if is_blocked and rule.display_group not in {"CDN / WAF", "Anti-bot & CAPTCHA"}:
+                    continue
+
                 page_url = str(page.get("url") or root_url)
                 tier = int(page.get("tier") or 2)
                 headers: dict[str, str] = {k.lower(): str(v) for k, v in (page.get("headers") or {}).items()}
@@ -797,15 +803,16 @@ class RuleEngine:
                 network_reqs: list[dict[str, Any]] = page.get("network_requests") or []
                 js_globals: dict[str, Any] = page.get("js_globals") or {}
 
-                # URL match (requested URL and post-redirect final URL)
-                for pat in rule.url:
-                    for candidate_url in {page_url, str(page.get("final_url") or "")}:
-                        if not candidate_url:
-                            continue
-                        ok, ver, conf = _build_match_check(pat, candidate_url)
-                        if ok:
-                            record_match(rule, tier, "url", candidate_url, page_url, pat.raw, ver, conf)
-                            break
+                # URL match (requested URL and post-redirect final URL) — skip on blocked pages
+                if not is_blocked:
+                    for pat in rule.url:
+                        for candidate_url in {page_url, str(page.get("final_url") or "")}:
+                            if not candidate_url:
+                                continue
+                            ok, ver, conf = _build_match_check(pat, candidate_url)
+                            if ok:
+                                record_match(rule, tier, "url", candidate_url, page_url, pat.raw, ver, conf)
+                                break
 
                 # Headers
                 if rule.headers and headers:
@@ -886,14 +893,20 @@ class RuleEngine:
                                 matched_domains.add(_extract_base_host(src))
                                 record_match(rule, tier, "scriptSrc", src, page_url, pat.raw, ver, conf)
 
-                # Stylesheets
-                if rule.css and stylesheets:
+                # Stylesheets + CSS Custom Property prefixes (--tw-, --bs-, --chakra-, ...)
+                css_var_prefixes: list[str] = page.get("css_var_prefixes") or []
+                if rule.css and (stylesheets or css_var_prefixes):
                     for css_url in stylesheets:
                         for pat in rule.css:
                             ok, ver, conf = _build_match_check(pat, css_url)
                             if ok:
                                 matched_domains.add(_extract_base_host(css_url))
                                 record_match(rule, tier, "css", css_url, page_url, pat.raw, ver, conf)
+                    for prefix in css_var_prefixes:
+                        for pat in rule.css:
+                            ok, ver, conf = _build_match_check(pat, prefix)
+                            if ok:
+                                record_match(rule, tier, "css_var", f"CSS var {prefix}", page_url, pat.raw, ver, min(conf, 90))
 
                 # Iframes
                 if rule.iframe and iframes:
@@ -1015,6 +1028,8 @@ class RuleEngine:
 
         # Direct Payment Form / Pay Link / Badge / XHR Payment Config matching
         for page in pages:
+            if page.get("is_blocked_page"):
+                continue
             page_url = str(page.get("url") or root_url)
             tier = int(page.get("tier") or 3)
 
@@ -1152,7 +1167,7 @@ class RuleEngine:
         live_payment_signals = {
             "network", "iframe", "scriptSrc", "js", "xhr_payment_config",
             "payment_form_action", "payment_link", "payment_form_option",
-            "header", "cookie", "url", "html", "probe",
+            "header", "cookie", "url", "html", "probe", "dns:CNAME",
         }
         non_live_candidates: dict[str, dict[str, Any]] = {}
         for nm in list(detected.keys()):
@@ -1184,6 +1199,46 @@ class RuleEngine:
         for nm, cand in csp_candidates.items():
             if nm not in detected and nm not in non_live_candidates:
                 non_live_candidates[nm] = cand
+
+        # Weighted Multi-Signal Scoring & Weak Community HTML/CSS filter
+        for nm in list(detected.keys()):
+            item = detected[nm]
+            evs = item.get("evidence") or []
+            if not evs:
+                continue
+            # Cap confidence on individual weak community HTML/CSS patterns
+            capped_max = 0
+            for e in evs:
+                st = str(e.get("signal_type") or "")
+                e_conf = int(e.get("confidence") or 0)
+                cap = _signal_confidence_cap(st, str(item.get("rule_source") or "community"), e.get("pattern"))
+                if e_conf > cap:
+                    e["confidence"] = cap
+                capped_max = max(capped_max, int(e.get("confidence") or 0))
+            distinct_sigs = {str(e.get("signal_type") or "") for e in evs if str(e.get("signal_type") or "") != "implied"}
+            if len(distinct_sigs) >= 2:
+                capped_max = min(100, capped_max + 5)
+            item["confidence"] = capped_max
+
+            # Weak single community HTML/CSS match: isolate Payment/Anti-bot into candidates,
+            # cap other groups at 55 so they never look falsely "100% confirmed".
+            if (
+                item.get("rule_source") == "community"
+                and len(evs) == 1
+                and str(evs[0].get("signal_type") or "") in {"html", "css"}
+                and item["confidence"] <= 55
+            ):
+                if item.get("display_group") in {"Payment Providers", "Anti-bot & CAPTCHA"}:
+                    non_live_candidates[nm] = {
+                        "name": item["name"],
+                        "display_group": item["display_group"],
+                        "categories": item["categories"],
+                        "reason": "Weak single HTML/CSS pattern (unverified)",
+                        "signal_type": str(evs[0].get("signal_type") or "html"),
+                        "confidence": item["confidence"],
+                        "evidence": evs[:5],
+                    }
+                    detected.pop(nm, None)
 
         # Excludes first: an excluded tech must not imply others.
         def _apply_excludes() -> None:
@@ -1297,6 +1352,26 @@ class RuleEngine:
             ),
         )
         return technologies, unmatched
+
+
+def _signal_confidence_cap(signal_type: str, rule_source: str, pattern_raw: str | None) -> int:
+    if signal_type in {
+        "js", "scriptSrc", "iframe", "network", "xhr_payment_config",
+        "header", "certIssuer", "dns:CNAME", "dns:NS", "dns:MX",
+    }:
+        return 100
+    if signal_type in {
+        "meta", "cookie", "probe", "payment_form_option", "payment_form_action",
+        "payment_link", "favicon_mmh3", "robots.txt", "dom", "url", "js_bundle", "css_var",
+    }:
+        return 90
+    if signal_type in {"html", "css", "script"}:
+        if rule_source == "community":
+            pat = (pattern_raw or "").split(r"\;")[0]
+            if len(pat) < 18 and not any(tok in pat for tok in ("/", ".", "data-", "=")):
+                return 55
+            return 80
+    return 100
 
 
 def _match_dom_selector(selector: str, elements: list[dict[str, Any]]) -> list[dict[str, Any]]:

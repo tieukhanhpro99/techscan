@@ -12,6 +12,7 @@ from app.scanner.tier3_browser import (
     BrowserSession,
     attach_network_listeners,
     attach_payment_config_sniffer,
+    attach_websocket_listener,
     capture_screenshot,
     extract_page_snapshot,
     scan_page_with_browser,
@@ -190,12 +191,15 @@ def select_priority_pages(
         host = (parsed.hostname or "").lower().removeprefix("www.")
         if host != base_host:
             return
-        # Drop fragment for deduplication; normalise www/trailing-slash variants
-        clean_url = parsed._replace(fragment="").geturl()
+        # Keep SPA hash-routes (#/... or #!/...) intact; strip normal anchor fragments.
+        frag = parsed.fragment or ""
+        is_hash_route = frag.startswith("/") or frag.startswith("!/")
+        clean_url = parsed.geturl() if is_hash_route else parsed._replace(fragment="").geturl()
         _p = urlparse(clean_url.lower())
+        hash_suffix = f"#{_p.fragment}" if is_hash_route and _p.fragment else ""
         dedupe_key = (
             f"{_p.scheme}://{(_p.hostname or '').removeprefix('www.')}"
-            f"{_p.path.rstrip('/') or '/'}{'?' + _p.query if _p.query else ''}"
+            f"{_p.path.rstrip('/') or '/'}{'?' + _p.query if _p.query else ''}{hash_suffix}"
         )
         if dedupe_key == base_dedupe_key:
             return
@@ -204,7 +208,7 @@ def select_priority_pages(
 
         score = 50
         label = "page"
-        full_path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        full_path = parsed.path + (f"?{parsed.query}" if parsed.query else "") + (f"#{frag}" if is_hash_route else "")
         for prio, lbl, pattern in _PRIORITY_RULES:
             if re.search(pattern, full_path, re.IGNORECASE):
                 score = prio
@@ -509,9 +513,11 @@ async def run_safe_cart_probe(
     page = await session.context.new_page()
     network_log: list[dict[str, Any]] = []
     payment_config_hits: list[dict[str, str]] = []
+    ws_log: list[str] = []
     detected_checkout_data: dict[str, Any] = {}
     attach_network_listeners(page, network_log, max_entries=250)
     attach_payment_config_sniffer(page, payment_config_hits, detected_checkout_data)
+    attach_websocket_listener(page, ws_log, network_log)
 
     _btn_collector_js = """
         () => {

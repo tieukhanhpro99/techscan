@@ -95,6 +95,7 @@
     "headers": { "X-Wix-Request-Id": "", "X-Wix-Published-Version": "" },
     "meta": { "generator": "Wix\\.com" },
     "scriptSrc": ["static\\.parastorage\\.com", "static\\.wixstatic\\.com"],
+    "dns": { "CNAME": "wixdns\\.net" },
     "js": { "wixBiSession": "" }
   },
   "Webflow": {
@@ -102,12 +103,14 @@
     "meta": { "generator": "Webflow" },
     "html": ["data-wf-site=", "data-wf-page="],
     "scriptSrc": ["website-files\\.com", "webflow\\.js"],
+    "dns": { "CNAME": "proxy-ssl\\.webflow\\.com|webflow\\.io" },
     "js": { "Webflow": "" }
   },
   "Squarespace": {
     "categories": ["CMS & E-commerce"],
     "headers": { "Server": "Squarespace", "X-ContextId": "" },
     "scriptSrc": ["static1\\.squarespace\\.com", "assets\\.squarespace\\.com"],
+    "dns": { "CNAME": "ext-cust\\.squarespace\\.com|squarespace\\.com" },
     "js": { "Static.SQUARESPACE_CONTEXT": "" }
   },
   "Drupal": {
@@ -156,7 +159,7 @@
     "headers": { "X-Powered-By": "Next\\.js(?:\\s+([\\d.]+))?\\;version:\\1", "X-Nextjs-Cache": "", "X-Nextjs-Matched-Path": "" },
     "scriptSrc": ["/_next/static/"],
     "html": ["__NEXT_DATA__", "id=\"__next\""],
-    "js": { "__NEXT_DATA__": "", "next.version": "^([\\d.]+)$\\;version:\\1" },
+    "js": { "__NEXT_DATA__": "", "next.version": "^([\\d.]+)$\\;version:\\1", "__next_f": "" },
     "implies": ["React", "Node.js"]
   },
   "Vue.js": {
@@ -168,8 +171,8 @@
   "Nuxt.js": {
     "categories": ["Frontend"],
     "scriptSrc": ["/_nuxt/"],
-    "html": ["id=\"__nuxt\"", "__NUXT__", "data-n-head"],
-    "js": { "__NUXT__": "", "$nuxt": "" },
+    "html": ["id=\"__nuxt\"", "id=\"__NUXT_DATA__\"", "__NUXT__", "data-n-head"],
+    "js": { "__NUXT__": "", "__NUXT_DATA__": "", "$nuxt": "" },
     "implies": ["Vue.js"]
   },
   "Angular": {
@@ -221,12 +224,12 @@
   },
   "Tailwind CSS": {
     "categories": ["Frontend"],
-    "css": ["tailwindcss", "tailwind(?:\\.min)?\\.css"],
+    "css": ["tailwindcss", "tailwind(?:\\.min)?\\.css", "--tw-"],
     "html": ["--tw-ring-offset-shadow", "--tw-translate-x", "tailwind"]
   },
   "Bootstrap": {
     "categories": ["Frontend"],
-    "css": ["bootstrap(?:\\.min)?\\.css", "bootstrap@([\\d.]+)\\;version:\\1"],
+    "css": ["bootstrap(?:\\.min)?\\.css", "bootstrap@([\\d.]+)\\;version:\\1", "--bs-"],
     "scriptSrc": ["bootstrap(?:\\.bundle)?(?:\\.min)?\\.js"],
     "js": { "bootstrap.Modal": "" }
   },
@@ -1100,6 +1103,7 @@
     "url": ["charityengine\\.net"],
     "scriptSrc": ["charityengine\\.net"],
     "network": ["charityengine\\.net"],
+    "dns": { "CNAME": "charityengine\\.net" },
     "html": ["CharityEngine", "charityengine\\.net"]
   },
   "Blackbaud": {
@@ -1107,6 +1111,7 @@
     "scriptSrc": ["payments\\.blackbaud\\.com", "sky\\.blackbaudcdn\\.net"],
     "iframe": ["payments\\.blackbaud\\.com"],
     "network": ["blackbaud\\.com", "blackbaudcdn\\.net"],
+    "dns": { "CNAME": "blackbaud\\.com|blackbaudhosting\\.com" },
     "bundle": ["payments\\.blackbaud\\.com"],
     "js": { "Blackbaud": "" }
   },
@@ -1115,6 +1120,7 @@
     "scriptSrc": ["donorbox\\.org/widget\\.js"],
     "iframe": ["donorbox\\.org"],
     "network": ["donorbox\\.org"],
+    "dns": { "CNAME": "donorbox\\.org" },
     "bundle": ["donorbox\\.org/widget\\.js"],
     "js": { "Donorbox": "" }
   },
@@ -1123,7 +1129,14 @@
     "scriptSrc": ["widgets\\.givebutter\\.com", "js\\.givebutter\\.com"],
     "iframe": ["givebutter\\.com"],
     "network": ["givebutter\\.com"],
+    "dns": { "CNAME": "givebutter\\.com" },
     "bundle": ["widgets\\.givebutter\\.com"]
+  },
+  "Classy (GoFundMe Pro)": {
+    "categories": ["Payment Providers"],
+    "scriptSrc": ["classy\\.org"],
+    "network": ["classy\\.org"],
+    "dns": { "CNAME": ["vanity\\.classy\\.org", "classy\\.org"] }
   },
   "Xendit": {
     "categories": ["Payment Providers"],
@@ -1363,11 +1376,109 @@
   },
   "Amazon SES": {
     "categories": ["DNS / Hosting / Email"],
-    "dns": { "MX": "amazonses\\.com", "TXT": "amazonses\\.com" }
+    "dns": { "MX": "amazonses\\.com", "TXT": ["amazonses\\.com", "amazonses:"] }
   },
   "Postmark": {
     "categories": ["DNS / Hosting / Email"],
-    "dns": { "TXT": "spf\\.mtasv\\.net|postmark", "CNAME": "pm\\.mtasv\\.net" }
+    "dns": { "MX": "postmarkapp\\.com", "TXT": "spf\\.mtasv\\.net|postmark", "CNAME": "pm\\.mtasv\\.net" }
+  },
+  "Mimecast": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": ["mimecast\\.com"], "TXT": ["mimecast\\.com"] }
+  },
+  "Proofpoint": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": ["pphosted\\.com"], "TXT": ["pphosted\\.com|proofpoint"] }
+  },
+  "Barracuda": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "MX": ["barracudanetworks\\.com"] }
+  },
+  "Agari / Fortra": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "TXT": ["agari-dns\\.net"] }
+  },
+  "SparkPost": {
+    "categories": ["DNS / Hosting / Email"],
+    "dns": { "TXT": ["sparkpostmail\\.com"] }
+  },
+  "BigCommerce": {
+    "categories": ["CMS & E-commerce"],
+    "headers": { "X-BC-Storefront-Type": "" },
+    "scriptSrc": ["bigcommerce\\.com"],
+    "network": ["bigcommerce\\.com"],
+    "dns": { "CNAME": ["bigcommerce\\.com|mybigcommerce\\.com"] }
+  },
+  "WP Engine": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Powered-By": "WP Engine", "WPE-Backend": "" },
+    "dns": { "CNAME": ["wpengine\\.com|wpenginepowered\\.com"] }
+  },
+  "Pantheon": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Pantheon-Styx-Hostname": "" },
+    "dns": { "CNAME": ["pantheonsite\\.io"] }
+  },
+  "Kinsta": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "X-Kinsta-Cache": "" },
+    "dns": { "CNAME": ["kinsta\\.cloud"] }
+  },
+  "Salesforce Commerce Cloud": {
+    "categories": ["CMS & E-commerce"],
+    "scriptSrc": ["demandware\\.static"],
+    "dns": { "CNAME": ["demandware\\.net|commercecloud\\.salesforce\\.com"] }
+  },
+  "Fly.io": {
+    "categories": ["DNS / Hosting / Email"],
+    "headers": { "Fly-Request-Id": "" },
+    "dns": { "CNAME": ["fly\\.dev"] }
+  },
+  "HubSpot": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["js\\.hs-scripts\\.com", "js\\.hubspot\\.com"],
+    "dns": { "CNAME": ["hs-sites\\.com|hubspot\\.net"] }
+  },
+  "Pusher": {
+    "categories": ["Analytics & Chat"],
+    "network": ["pusher\\.com"],
+    "js": { "Pusher": "" }
+  },
+  "Ably": {
+    "categories": ["Analytics & Chat"],
+    "network": ["ably\\.io"],
+    "js": { "Ably": "" }
+  },
+  "Socket.io": {
+    "categories": ["Backend & Server"],
+    "network": ["/socket\\.io/"],
+    "js": { "io.Socket": "" }
+  },
+  "OneSignal": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["cdn\\.onesignal\\.com", "OneSignalSDKWorker\\.js"],
+    "network": ["onesignal\\.com"],
+    "js": { "OneSignal": "" }
+  },
+  "Firebase Cloud Messaging": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["firebase-messaging-sw\\.js"],
+    "network": ["fcm\\.googleapis\\.com"]
+  },
+  "Braze": {
+    "categories": ["Analytics & Chat"],
+    "scriptSrc": ["js\\.appboycdn\\.com", "braze(?:\\.min)?\\.js"],
+    "network": ["braze\\.com", "braze\\.eu"],
+    "js": { "braze": "" }
+  },
+  "Inertia.js": {
+    "categories": ["Frontend"],
+    "html": ["data-page=\"\\{&quot;component&quot;:"]
+  },
+  "Mantine": {
+    "categories": ["Frontend"],
+    "css": ["--mantine-"],
+    "html": ["data-mantine-color-scheme"]
   },
   "Resend": {
     "categories": ["DNS / Hosting / Email"],
@@ -1463,16 +1574,19 @@
   },
   "Radix UI": {
     "categories": ["Frontend"],
-    "html": ["data-radix-popper-content-wrapper", "data-radix-collection-item"],
+    "css": ["--radix-"],
+    "html": ["data-radix-popper-content-wrapper", "data-radix-collection-item", "data-radix-"],
     "bundle": ["@radix-ui/react-", "radix-ui"]
   },
   "Ant Design": {
     "categories": ["Frontend"],
+    "css": ["--ant-"],
     "html": ["class=\"[^\"]*\\bant-(?:btn|layout|menu|form)\\b"],
     "bundle": ["ant-design", "antd/es/"]
   },
   "Chakra UI": {
     "categories": ["Frontend"],
+    "css": ["--chakra-"],
     "html": ["data-theme=\"", "chakra-ui-color-mode"],
     "bundle": ["@chakra-ui/react", "chakra-ui"]
   },

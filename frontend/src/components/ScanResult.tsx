@@ -541,6 +541,38 @@ export function ScanResult({ report, onBack }: ScanResultProps) {
                   </div>
                 )}
                 {(() => {
+                  const eo = report.platform_insights?.edge_vs_origin as {
+                    edge?: string[]
+                    origin?: string[]
+                    server_timing?: string | null
+                  } | undefined
+                  if (!eo || (!eo.edge?.length && !eo.origin?.length && !eo.server_timing)) return null
+                  return (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 md:col-span-2">
+                      <div className="font-semibold text-slate-200">Edge vs Origin Architecture</div>
+                      <div className="mt-1.5 grid gap-2 text-[11px] sm:grid-cols-2">
+                        {eo.edge && eo.edge.length > 0 && (
+                          <div>
+                            <span className="text-[10px] uppercase tracking-wide text-cyan-400">Edge (CDN / WAF): </span>
+                            <span className="font-mono text-slate-200">{eo.edge.join(', ')}</span>
+                          </div>
+                        )}
+                        {eo.origin && eo.origin.length > 0 && (
+                          <div>
+                            <span className="text-[10px] uppercase tracking-wide text-indigo-400">Origin Hints: </span>
+                            <span className="break-all font-mono text-slate-200">{eo.origin.join(', ')}</span>
+                          </div>
+                        )}
+                      </div>
+                      {eo.server_timing && (
+                        <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
+                          Server-Timing: {eo.server_timing}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
+                {(() => {
                   const wp = report.platform_insights?.wordpress as { themes?: string[]; plugins?: { slug: string; version?: string | null }[]; rest_namespaces?: string[] } | undefined
                   if (!wp) return null
                   return (

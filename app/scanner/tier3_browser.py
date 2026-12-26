@@ -34,6 +34,9 @@ JS_GLOBALS_PROBE = """
     'Mollie', 'MercadoPago', 'Xendit', 'snap.pay', 'Omise', 'OmiseCard', 'affirm',
     'Sezzle', 'quadpay', 'amazon.Pay', 'GoCardless', 'FlywirePayment', 'Donorbox',
     'Blackbaud', 'StaxJs', 'FattJs',
+    '__next_f', '__NUXT_DATA__', 'Cardinal', '_sift', 'ftr__startScriptLoad',
+    'RISKX', 'SIGNIFYD_GLOBAL', 'ka.ClientSDK', 'Pusher', 'Ably', 'io.Socket',
+    'OneSignal', 'braze',
     'turnstile', 'grecaptcha.render', 'grecaptcha.execute', 'grecaptcha.enterprise',
     'hcaptcha', 'initGeetest', 'initGeetest4', 'ArkoseEnforcement',
     'friendlyChallenge', 'altcha', 'ddjskey', 'DataDome', '_pxAppId', 'KPSDK',
@@ -215,8 +218,77 @@ DOM_EXTRACT_SCRIPT = """
     }
   } catch (_) {}
   try {
+    if (Array.isArray(window.__next_f)) {
+      platformMeta.nextjs = { ...(platformMeta.nextjs || {}), has_next_f: true };
+    }
+  } catch (_) {}
+  try {
     if (window.__NUXT__) {
       platformMeta.nuxt = { detected: true };
+    }
+    if (window.__NUXT_DATA__ || document.getElementById('__NUXT_DATA__')) {
+      platformMeta.nuxt = { detected: true, version_hint: '3' };
+    }
+  } catch (_) {}
+  try {
+    const islands = [];
+    document.querySelectorAll('astro-island[component-url]').forEach((el) => {
+      if (islands.length >= 10) return;
+      const cu = el.getAttribute('component-url') || '';
+      const ru = el.getAttribute('renderer-url') || '';
+      if (cu || ru) islands.push({ component_url: cu.slice(0, 160), renderer_url: ru.slice(0, 160) });
+    });
+    if (islands.length > 0) platformMeta.astro_islands = islands;
+  } catch (_) {}
+  // Non-PII runtime checkout payment method KEYS only (never store customer/card/token values!)
+  try {
+    if (window.checkoutConfig && window.checkoutConfig.payment && typeof window.checkoutConfig.payment === 'object') {
+      platformMeta.magento_payment_methods = Object.keys(window.checkoutConfig.payment).slice(0, 20);
+    }
+  } catch (_) {}
+  try {
+    if (window.wcSettings && window.wcSettings.paymentMethodData && typeof window.wcSettings.paymentMethodData === 'object') {
+      platformMeta.woocommerce_payment_methods = Object.keys(window.wcSettings.paymentMethodData).slice(0, 20);
+    }
+  } catch (_) {}
+
+  // JSON-LD @type extraction (bounded, zero PII)
+  const jsonLdTypes = [];
+  const seenLd = new Set();
+  function collectLdType(node) {
+    if (!node || typeof node !== 'object' || jsonLdTypes.length >= 20) return;
+    if (Array.isArray(node)) { node.slice(0, 20).forEach(collectLdType); return; }
+    const t = node['@type'];
+    if (typeof t === 'string' && !seenLd.has(t)) { seenLd.add(t); jsonLdTypes.push(t.slice(0, 60)); }
+    else if (Array.isArray(t)) {
+      t.forEach((x) => { if (typeof x === 'string' && !seenLd.has(x) && jsonLdTypes.length < 20) { seenLd.add(x); jsonLdTypes.push(x.slice(0, 60)); } });
+    }
+    if (Array.isArray(node['@graph'])) node['@graph'].slice(0, 20).forEach(collectLdType);
+  }
+  document.querySelectorAll('script[type="application/ld+json"]').forEach((s, idx) => {
+    if (idx >= 10 || !s.textContent) return;
+    try { collectLdType(JSON.parse(s.textContent)); } catch (_) {}
+  });
+
+  // CSS Custom Property prefixes from readable same-origin stylesheets & inline styles
+  const cssVarTargets = ['--tw-', '--bs-', '--chakra-', '--mantine-', '--ant-', '--mui-', '--radix-'];
+  const cssVarFound = new Set();
+  try {
+    const rootStyleTxt = (document.documentElement && document.documentElement.getAttribute('style')) || '';
+    for (const p of cssVarTargets) { if (rootStyleTxt.includes(p)) cssVarFound.add(p); }
+    const sheets = Array.from(document.styleSheets || []).slice(0, 20);
+    for (const sh of sheets) {
+      if (cssVarFound.size >= cssVarTargets.length) break;
+      try {
+        const rules = Array.from(sh.cssRules || []).slice(0, 40);
+        for (const r of rules) {
+          const txt = r.cssText || '';
+          for (const p of cssVarTargets) {
+            if (!cssVarFound.has(p) && txt.includes(p)) cssVarFound.add(p);
+          }
+          if (cssVarFound.size >= cssVarTargets.length) break;
+        }
+      } catch (_) {}
     }
   } catch (_) {}
 
@@ -334,6 +406,8 @@ DOM_EXTRACT_SCRIPT = """
     domElements,
     platformMeta,
     paymentForms,
+    jsonLdTypes,
+    cssVarPrefixes: Array.from(cssVarFound),
     html: (document.documentElement ? document.documentElement.outerHTML : '').slice(0, 350000),
   };
 }
@@ -1060,6 +1134,99 @@ async def fetch_and_scan_js_bundles(
     return bundles
 
 
+_RUNTIME_PAYMENT_KEY_MAP: tuple[tuple[str, str], ...] = (
+    ("braintree", "Braintree"),
+    ("paypal", "PayPal"),
+    ("stripe", "Stripe"),
+    ("adyen", "Adyen"),
+    ("zuora", "Zuora"),
+    ("authorizenet", "Authorize.net"),
+    ("authorize_net", "Authorize.net"),
+    ("worldpay", "Worldpay / Vantiv"),
+    ("vantiv", "Worldpay / Vantiv"),
+    ("klarna", "Klarna"),
+    ("affirm", "Affirm"),
+    ("afterpay", "Afterpay"),
+    ("sezzle", "Sezzle"),
+    ("vnpay", "VNPay"),
+    ("momo", "MoMo"),
+    ("zalopay", "ZaloPay"),
+    ("onepay", "OnePay"),
+    ("payos", "PayOS"),
+    ("square", "Square"),
+    ("cybersource", "CyberSource"),
+    ("cardconnect", "CardConnect / CardPointe"),
+    ("mollie", "Mollie"),
+    ("razorpay", "Razorpay"),
+    ("xendit", "Xendit"),
+    ("midtrans", "Midtrans"),
+    ("omise", "Omise / Opn"),
+    ("applepay", "Apple Pay"),
+    ("googlepay", "Google Pay"),
+)
+
+
+def extract_runtime_checkout_payment_hits(
+    page_url: str,
+    platform_meta: dict[str, Any] | None,
+) -> list[dict[str, str]]:
+    """Map non-PII Magento checkoutConfig / WooCommerce wcSettings payment keys to canonical providers."""
+    if not platform_meta:
+        return []
+    hits: list[dict[str, str]] = []
+    seen: set[str] = set()
+    sources = (
+        ("Magento checkoutConfig", platform_meta.get("magento_payment_methods") or []),
+        ("WooCommerce wcSettings", platform_meta.get("woocommerce_payment_methods") or []),
+    )
+    for label, keys in sources:
+        for raw_key in keys:
+            k_low = str(raw_key or "").lower()
+            for needle, provider in _RUNTIME_PAYMENT_KEY_MAP:
+                if needle in k_low and provider not in seen:
+                    seen.add(provider)
+                    hits.append(
+                        {
+                            "provider": provider,
+                            "url": sanitize_text(page_url, 220),
+                            "detail": sanitize_text(f"{label}: {raw_key}", 120),
+                            "is_url": "false",
+                        }
+                    )
+                    break
+    return hits
+
+
+def attach_websocket_listener(
+    page,
+    ws_store: list[str],
+    network_log: list[dict[str, Any]],
+    max_ws: int = 30,
+) -> None:
+    def _on_ws(ws) -> None:
+        try:
+            url = str(getattr(ws, "url", "") or "")
+            if not url or len(ws_store) >= max_ws:
+                return
+            clean = sanitize_text(url, 320)
+            if clean not in ws_store:
+                ws_store.append(clean)
+            network_log.append(
+                {
+                    "url": clean,
+                    "method": "WS",
+                    "resource_type": "websocket",
+                    "status": 101,
+                    "mime_type": None,
+                    "domain": (urlparse(url).hostname or "").lower(),
+                }
+            )
+        except Exception:
+            pass
+
+    page.on("websocket", _on_ws)
+
+
 async def extract_page_snapshot(
     page,
     network_log: list[dict[str, Any]],
@@ -1070,6 +1237,7 @@ async def extract_page_snapshot(
     js_probe_paths: list[str] | None = None,
     dom_prop_rules: list[dict[str, Any]] | None = None,
     payment_config_hits: list[dict[str, str]] | None = None,
+    websockets: list[str] | None = None,
 ) -> dict[str, Any]:
     from app.scanner.tier1_network import extract_apex_domain
 
@@ -1135,15 +1303,41 @@ async def extract_page_snapshot(
 
     headers = {k.lower(): v for k, v in (main_response_headers or {}).items()}
     net_urls = [r.get("url", "") for r in network_log]
+    html_str = dom_data.get("html", "")
     challenges = detect_challenges(
         status_code=main_status,
         headers=headers,
         cookies=cookies,
-        html=dom_data.get("html", ""),
+        html=html_str,
         title=dom_data.get("title"),
         network_urls=net_urls,
         iframe_urls=all_iframes,
     )
+
+    # Best-effort bounded read of active Service Worker registrations (push/PWA SDKs)
+    service_workers: list[str] = []
+    try:
+        sw_urls = await asyncio.wait_for(
+            page.evaluate("""
+                async () => {
+                  try {
+                    if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistrations) return [];
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    return regs.slice(0, 10).map(r => (r.active && r.active.scriptURL) || (r.installing && r.installing.scriptURL) || (r.waiting && r.waiting.scriptURL) || '').filter(Boolean);
+                  } catch (_) { return []; }
+                }
+            """),
+            timeout=1.0,
+        )
+        if isinstance(sw_urls, list):
+            service_workers = [sanitize_text(str(u), 240) for u in sw_urls[:10] if u]
+    except Exception:
+        service_workers = []
+
+    platform_meta = dom_data.get("platformMeta") or {}
+    merged_pay_hits = list(payment_config_hits or [])
+    merged_pay_hits.extend(extract_runtime_checkout_payment_hits(page.url or requested_url, platform_meta))
+    all_script_srcs = list(dict.fromkeys([*(dom_data.get("scriptSrcs") or []), *service_workers]))
 
     return {
         "url": requested_url,
@@ -1154,17 +1348,22 @@ async def extract_page_snapshot(
         "headers": headers,
         "cookies": cookies,
         "meta": dom_data.get("meta") or {},
-        "script_srcs": dom_data.get("scriptSrcs") or [],
+        "script_srcs": all_script_srcs,
         "inline_scripts": dom_data.get("inlineScripts") or [],
         "stylesheets": dom_data.get("stylesheets") or [],
         "iframes": all_iframes,
         "internal_links": dom_data.get("links") or [],
         "dom_elements": dom_data.get("domElements") or [],
         "dom_properties": dom_properties,
-        "platform_meta": dom_data.get("platformMeta") or {},
+        "platform_meta": platform_meta,
         "payment_forms": dom_data.get("paymentForms") or {"forms": [], "payLinks": [], "badges": []},
-        "payment_config_hits": list(payment_config_hits or []),
-        "html": dom_data.get("html") or "",
+        "payment_config_hits": merged_pay_hits,
+        "websockets": list(websockets or []),
+        "service_workers": service_workers,
+        "json_ld_types": dom_data.get("jsonLdTypes") or [],
+        "css_var_prefixes": dom_data.get("cssVarPrefixes") or [],
+        "is_blocked_page": is_hard_block_page(main_status, challenges, html_str),
+        "html": html_str,
         "js_globals": js_globals or {},
         "network_requests": list(network_log),
         "challenge_detected": challenges,
@@ -1186,8 +1385,10 @@ async def scan_page_with_browser(
     page = await session.context.new_page()
     network_log: list[dict[str, Any]] = []
     payment_config_hits: list[dict[str, str]] = []
+    ws_log: list[str] = []
     attach_network_listeners(page, network_log)
     attach_payment_config_sniffer(page, payment_config_hits)
+    attach_websocket_listener(page, ws_log, network_log)
     shot: dict[str, str] | None = None
     error_msg: str | None = None
 
@@ -1215,6 +1416,7 @@ async def scan_page_with_browser(
             js_probe_paths=js_probe_paths,
             dom_prop_rules=dom_prop_rules,
             payment_config_hits=payment_config_hits,
+            websockets=ws_log,
         )
         snapshot["label"] = label
         snapshot["duration_ms"] = int((time.perf_counter() - started) * 1000)

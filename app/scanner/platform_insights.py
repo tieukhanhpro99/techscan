@@ -51,6 +51,8 @@ def extract_platform_insights(
     checkout_data: dict[str, Any] | None = None,
     technologies: list[dict[str, Any]] | None = None,
     unmatched: dict[str, Any] | None = None,
+    dns: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Derive deep platform-specific insights from already-collected signals."""
     insights: dict[str, Any] = {}
@@ -144,10 +146,11 @@ def extract_platform_insights(
             "apps": sorted(a for a in shopify_apps if a)[:30],
         }
 
-    # Next.js App Router vs Pages Router hint
+    # Next.js App Router vs Pages Router hint (supports __next_f streaming payload)
+    has_next_f = bool(nextjs_meta.get("has_next_f"))
     if nextjs_meta or any("/_next/static/" in u for u in all_urls):
         has_next_data = bool(nextjs_meta.get("has_next_data"))
-        has_app_chunks = any("/_next/static/chunks/app/" in u for u in all_urls)
+        has_app_chunks = has_next_f or any("/_next/static/chunks/app/" in u for u in all_urls)
         router_type = "App Router" if has_app_chunks else ("Pages Router" if has_next_data else "Unknown")
         insights["nextjs"] = {
             "router_type": router_type,
@@ -155,6 +158,7 @@ def extract_platform_insights(
             "locale": nextjs_meta.get("locale"),
             "locales": nextjs_meta.get("locales") or [],
             "next_export": nextjs_meta.get("next_export"),
+            "has_next_f": has_next_f,
         }
 
     if nuxt_meta or any("/_nuxt/" in u for u in all_urls):
@@ -235,6 +239,67 @@ def extract_platform_insights(
             "domain_verified_providers": sorted(dict.fromkeys(domain_verified_providers)),
             "bundled_or_csp_only": bundled_or_csp_only,
             "payment_forms_count": payment_forms_count,
+        }
+
+    # Edge vs Origin architecture + Server-Timing
+    low_headers = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    edge_providers: list[str] = []
+    origin_hints: list[str] = []
+    for m in (dns or {}).get("asn_matches") or []:
+        if m.get("category") in {"CDN / WAF", "Cloud / Hosting"} and m.get("provider"):
+            edge_providers.append(f"{m['provider']} ({m['asn']})" if m.get("asn") else str(m["provider"]))
+    if low_headers.get("cf-ray"):
+        edge_providers.append("Cloudflare")
+    if "akamai" in low_headers.get("server", "").lower() or low_headers.get("x-akamai-transformed"):
+        edge_providers.append("Akamai")
+    if low_headers.get("x-fastly-request-id"):
+        edge_providers.append("Fastly")
+    if low_headers.get("x-amz-cf-id"):
+        edge_providers.append("AWS CloudFront")
+    if low_headers.get("x-sucuri-id"):
+        edge_providers.append("Sucuri")
+    if low_headers.get("x-vercel-id"):
+        origin_hints.append("Vercel")
+    if low_headers.get("x-nf-request-id"):
+        origin_hints.append("Netlify")
+    if low_headers.get("fly-request-id"):
+        origin_hints.append("Fly.io")
+    if low_headers.get("x-render-origin-server"):
+        origin_hints.append("Render")
+    if low_headers.get("x-magento-vary"):
+        origin_hints.append("Magento 2")
+    if low_headers.get("x-shopid"):
+        origin_hints.append("Shopify")
+    if low_headers.get("x-drupal-cache"):
+        origin_hints.append("Drupal")
+    if low_headers.get("x-powered-by"):
+        origin_hints.append(sanitize_text(low_headers["x-powered-by"], 60))
+    for cn in ((dns or {}).get("records") or {}).get("CNAME") or []:
+        origin_hints.append(f"CNAME: {sanitize_text(str(cn), 80)}")
+    server_timing = sanitize_text(low_headers.get("server-timing", ""), 200)
+    if edge_providers or origin_hints or server_timing:
+        insights["edge_vs_origin"] = {
+            "edge": list(dict.fromkeys(edge_providers))[:8],
+            "origin": list(dict.fromkeys(origin_hints))[:10],
+            "server_timing": server_timing or None,
+        }
+
+    # JSON-LD @type summary
+    ld_types: list[str] = []
+    for p in pages:
+        for lt in p.get("json_ld_types") or []:
+            if lt and lt not in ld_types:
+                ld_types.append(str(lt))
+    if ld_types:
+        insights["json_ld_types"] = sorted(ld_types)[:20]
+
+    # Realtime WebSockets / Service Workers summary
+    ws_list = list(dict.fromkeys(u for p in pages for u in (p.get("websockets") or []) if u))
+    sw_list = list(dict.fromkeys(u for p in pages for u in (p.get("service_workers") or []) if u))
+    if ws_list or sw_list:
+        insights["realtime_and_pwa"] = {
+            "websocket_count": len(ws_list),
+            "service_workers": sw_list[:5],
         }
 
     if csp_domains:
